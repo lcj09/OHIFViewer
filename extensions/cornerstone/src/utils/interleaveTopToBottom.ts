@@ -1,4 +1,5 @@
 import { cache, imageLoadPoolManager, Enums } from '@cornerstonejs/core';
+import type { Types } from '@cornerstonejs/core';
 import zip from 'lodash.zip';
 import compact from 'lodash.compact';
 import flatten from 'lodash.flatten';
@@ -20,6 +21,14 @@ type TmtvVolumeMemoryStats = {
     rawMB: number;
     viewportIds: string[];
   }>;
+};
+
+export type TmtvFrameDispatchTiming = {
+  imageId: string;
+  modality: 'CT' | 'PT';
+  requestType: Enums.RequestType;
+  enqueuedAt: number;
+  dispatchedAt: number;
 };
 
 const memoryStatsTarget = globalThis as typeof globalThis & {
@@ -110,6 +119,45 @@ export function clearLoaderCache() {
   delete memoryStatsTarget.__tmtvVolumeMemoryStats;
 }
 
+/** 2026-11-27 功能说明：按 PET、PET、CT 顺序合并两个预取队列，保留每个序列内部顺序。 */
+function interleavePetFirst(pet: Types.ImageLoadRequests[], ct: Types.ImageLoadRequests[]) {
+  const requests: Types.ImageLoadRequests[] = [];
+  let petIndex = 0;
+  let ctIndex = 0;
+  while (petIndex < pet.length && ctIndex < ct.length) {
+    requests.push(pet[petIndex++]);
+    if (petIndex < pet.length) requests.push(pet[petIndex++]);
+    requests.push(ct[ctIndex++]);
+  }
+  return requests.concat(pet.slice(petIndex), ct.slice(ctIndex));
+}
+
+/** 2026-11-27 功能说明：在诊断开启时记录入队和实际出队，原样返回加载任务以保留并发槽行为。 */
+function enqueueFrame(
+  request: Types.ImageLoadRequests,
+  requestType: Enums.RequestType,
+  modality?: TmtvFrameDispatchTiming['modality'],
+  identifyFrame = false
+) {
+  const { callLoadImage, additionalDetails, imageId, imageIdIndex, options } = request;
+  const loadFrame = callLoadImage.bind(null, imageId, imageIdIndex, options);
+  let run = loadFrame;
+  if (modality && imageId.startsWith('wadors:')) {
+    const enqueuedAt = performance.now();
+    run = () => {
+      document.dispatchEvent(
+        new CustomEvent<TmtvFrameDispatchTiming>('tmtv-frame-dispatched', {
+          detail: { imageId, modality, requestType, enqueuedAt, dispatchedAt: performance.now() },
+        })
+      );
+      return loadFrame();
+    };
+  }
+  // 2026-11-30 功能说明：让 TMTV 滚轮按体积和帧标识找回已排队的预取任务。
+  const details = identifyFrame ? { ...additionalDetails, imageId } : additionalDetails;
+  imageLoadPoolManager.addRequest(run, requestType, details, 0);
+}
+
 /**
  * This function caches the volumeIds until all the volumes inside the
  * hanging protocol are initialized. Then it goes through the imageIds
@@ -164,9 +212,18 @@ export default function interleaveTopToBottom({
   });
 
   const uniqueMatchedDisplaySetUIDs = new Set();
+  let allowPetPrefetchTrial = false;
+  let isTmtvLayout = false;
 
   matchDetails.forEach(matchDetail => {
-    const { displaySetsInfo } = matchDetail;
+    const { displaySetsInfo, viewportOptions } = matchDetail;
+    const props = viewportOptions?.customViewportProps;
+    if (props?.allowPetPrefetchTrial === true) {
+      allowPetPrefetchTrial = true;
+    }
+    if (props?.volumeLoadingProgressMode || props?.tmtvComparisonSide || allowPetPrefetchTrial) {
+      isTmtvLayout = true;
+    }
     displaySetsInfo.forEach(({ displaySetInstanceUID }) => {
       uniqueMatchedDisplaySetUIDs.add(displaySetInstanceUID);
     });
@@ -191,13 +248,31 @@ export default function interleaveTopToBottom({
 
   // iterate over all volumes, and get their imageIds, and interleave
   // the imageIds and save them in AllRequests for later use
-  const AllRequests = [];
-  const initialRequests = [];
+  const AllRequests: Types.ImageLoadRequests[][] = [];
+  const initialRequests: Types.ImageLoadRequests[] = [];
+  let ctPrefetchRequests: Types.ImageLoadRequests[] | undefined;
+  let petPrefetchRequests: Types.ImageLoadRequests[] | undefined;
+  const trialParams =
+    allowPetPrefetchTrial && volumes.length === 2 && typeof window !== 'undefined'
+      ? new URLSearchParams(window.location.search)
+      : undefined;
+  const usePetFirst = trialParams?.get('tmtvPetPrefetch') === '1';
+  const modalityByRequest =
+    isTmtvLayout &&
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).has('tmtvLoadTiming')
+      ? new Map<Types.ImageLoadRequests, TmtvFrameDispatchTiming['modality']>()
+      : undefined;
   volumes.forEach(volume => {
-    const requests = volume.getImageLoadRequests?.() ?? [];
+    if (!volume) return;
+    const requests = (volume as Types.IBaseStreamingImageVolume).getImageLoadRequests?.() ?? [];
 
     if (!requests?.[0]?.imageId) {
       return;
+    }
+    const modality = volume.metadata?.Modality;
+    if (modalityByRequest && (modality === 'CT' || modality === 'PT')) {
+      requests.forEach(request => modalityByRequest.set(request, modality));
     }
 
     // 2026-11-25 功能说明：Cornerstone 流式 volume 默认约每完成 2% 切片才重绘；
@@ -225,31 +300,35 @@ export default function interleaveTopToBottom({
       return distanceDifference || leftIndex - rightIndex;
     });
     AllRequests.push(pendingRequests);
+    if (usePetFirst) {
+      if (volume.metadata?.Modality === 'CT') ctPrefetchRequests = pendingRequests;
+      if (volume.metadata?.Modality === 'PT') petPrefetchRequests = pendingRequests;
+    }
   });
 
-  // flatten the AllRequests array, which will result in a list of all the
-  // imageIds for all the volumes but interleaved
-  const interleavedRequests = compact(flatten(zip(...AllRequests)));
+  // 2026-11-27 功能说明：只调整普通预取的排序，首屏交互批次和请求并发沿用现有配置。
+  const petFirstRequests =
+    usePetFirst && petPrefetchRequests?.length && ctPrefetchRequests?.length
+      ? interleavePetFirst(petPrefetchRequests, ctPrefetchRequests)
+      : undefined;
+  const interleavedRequests = petFirstRequests ?? compact(flatten(zip(...AllRequests)));
+  if (trialParams?.has('tmtvLoadTiming')) {
+    console.info('[TMTV Load Timing]', {
+      event: 'frame-prefetch-order',
+      order: petFirstRequests ? '2 PET : 1 CT' : 'standard',
+      initialRequests: initialRequests.length,
+      pendingRequests: interleavedRequests.length,
+    });
+  }
 
-  const requestType = Enums.RequestType.Prefetch;
-  const priority = 0;
-
-  initialRequests.forEach(({ callLoadImage, additionalDetails, imageId, imageIdIndex, options }) => {
-    const callLoadImageBound = callLoadImage.bind(null, imageId, imageIdIndex, options);
-    imageLoadPoolManager.addRequest(
-      callLoadImageBound,
-      Enums.RequestType.Interaction,
-      additionalDetails,
-      priority
-    );
-  });
+  initialRequests.forEach(request =>
+    enqueueFrame(request, Enums.RequestType.Interaction, modalityByRequest?.get(request))
+  );
 
   // 2026-09-28 功能说明：直接按交错顺序入队，避免逐张扫描全部体积并交叉匹配同名 ID。
-  interleavedRequests.forEach(({ callLoadImage, additionalDetails, imageId, imageIdIndex, options }) => {
-    const callLoadImageBound = callLoadImage.bind(null, imageId, imageIdIndex, options);
-
-    imageLoadPoolManager.addRequest(callLoadImageBound, requestType, additionalDetails, priority);
-  });
+  interleavedRequests.forEach(request =>
+    enqueueFrame(request, Enums.RequestType.Prefetch, modalityByRequest?.get(request), isTmtvLayout)
+  );
 
   // clear the volumeIdMapsToLoad
   volumeIdMapsToLoad.clear();

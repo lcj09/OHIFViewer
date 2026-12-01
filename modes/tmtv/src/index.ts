@@ -1,7 +1,7 @@
 import { classes, DicomMetadataStore } from '@ohif/core';
 import toolbarButtons from './toolbarButtons';
 import { id } from './id.js';
-import initToolGroups from './initToolGroups.js';
+import initToolGroups, { toolGroupIds } from './initToolGroups.js';
 import setCrosshairsConfiguration from './utils/setCrosshairsConfiguration.js';
 import setFusionActiveVolume from './utils/setFusionActiveVolume.js';
 import i18n from 'i18next';
@@ -12,6 +12,7 @@ import tmtvCrosshairService from '../../../extensions/tmtv/src/services/TMTVCros
 import ensureMIPWheelBinding from '../../../extensions/tmtv/src/utils/ensureMIPWheelBinding';
 import { installComparisonMeasurementIsolation } from '../../../extensions/tmtv/src/utils/comparisonMeasurements';
 import installGpuUploadProbe from '../../../extensions/tmtv/src/utils/installGpuUploadProbe';
+import installTMTVLoadTiming from '../../../extensions/tmtv/src/utils/installTMTVLoadTiming';
 import crosshairDisplayService from '../../../extensions/tmtv/src/services/CrosshairDisplayService';
 import tmtvComparisonService from '../../../extensions/tmtv/src/services/TMTVComparisonService';
 import tmtvSessionService from '../../../extensions/tmtv/src/services/TMTVSessionService';
@@ -24,6 +25,7 @@ import {
 } from '../../../extensions/tmtv/src/utils/runLifecycleCleanups';
 import installTMTVSegmentationRenderGuard from '../../../extensions/tmtv/src/utils/installTMTVSegmentationRenderGuard';
 import installDeferredMIPSagittal from '../../../extensions/tmtv/src/utils/installDeferredMIPSagittal';
+import installStreamingSliceScroll from '../../../extensions/tmtv/src/utils/installStreamingSliceScroll';
 
 const { MetadataProvider } = classes;
 
@@ -111,6 +113,9 @@ function modeFactory({ modeConfiguration }) {
         cornerstoneViewportService,
       } = servicesManager.services;
 
+      const stopLoadTiming = installTMTVLoadTiming(cornerstoneViewportService);
+      if (stopLoadTiming) unsubscriptions.push(stopLoadTiming);
+
       // 2026-11-25 功能说明：延后默认 MIP 投影到 PT 体数据加载完成后，降低流式加载期间的渲染竞争。
       deferredMIPCleanup = installDeferredMIPSagittal({
         cornerstoneViewportService,
@@ -138,6 +143,28 @@ function modeFactory({ modeConfiguration }) {
 
       // Init Default and SR ToolGroups  1初始化工作组（PT  CT FUSION MIP）
       initToolGroups(toolNames, Enums, toolGroupService, commandsManager);
+      const sliceScroll = installStreamingSliceScroll(
+        cornerstoneViewportService,
+        [toolGroupIds.CT, toolGroupIds.PT, toolGroupIds.Fusion]
+          .map(groupId => {
+            const group = toolGroupService.getToolGroup(groupId);
+            return group && group.getToolInstance(toolNames.StackScroll);
+          })
+          .filter(Boolean)
+      );
+      unsubscriptions.push(sliceScroll.dispose);
+      const scrollLayoutEvent = viewportGridService.EVENTS.LAYOUT_CHANGED;
+      if (scrollLayoutEvent) {
+        unsubscriptions.push(
+          viewportGridService.subscribe(scrollLayoutEvent, sliceScroll.cancel).unsubscribe
+        );
+      }
+      unsubscriptions.push(
+        cornerstoneViewportService.subscribe(
+          cornerstoneViewportService.EVENTS.VIEWPORT_VOLUMES_CHANGED,
+          sliceScroll.cancel
+        ).unsubscribe
+      );
       ensureMIPWheelBinding(toolGroupService, toolNames, Enums);
       // 2026-09-02 功能说明：工具栏切换后重新收口 MIP 滚轮，避免 Zoom/Pan/翻页覆盖旋转绑定。
       const { unsubscribe: mipToolUnsubscribe } = toolGroupService.subscribe(

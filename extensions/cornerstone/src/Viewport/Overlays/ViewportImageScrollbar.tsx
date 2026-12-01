@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import PropTypes from 'prop-types';
-import { Enums, VolumeViewport3D, utilities as csUtils } from '@cornerstonejs/core';
+import { Enums, VolumeViewport, VolumeViewport3D, utilities as csUtils } from '@cornerstonejs/core';
 import { ImageScrollbar } from '@ohif/ui-next';
 
 function CornerstoneImageScrollbar({
@@ -16,8 +16,11 @@ function CornerstoneImageScrollbar({
 }>) {
   const { cineService, cornerstoneViewportService } = servicesManager.services;
 
-  const onImageScrollbarChange = (imageIndex, viewportId) => {
+  /** 2026-11-30 功能说明：跳层前允许当前模式延后体数据切换，保留其它视口原有行为。 */
+  const onImageScrollbarChange = (imageIndex: number) => {
+    if (typeof viewportId !== 'string' || !Number.isFinite(imageIndex)) return;
     const viewport = cornerstoneViewportService.getCornerstoneViewport(viewportId);
+    if (!viewport) return;
 
     const { isCineEnabled } = cineService.getState();
 
@@ -25,6 +28,15 @@ function CornerstoneImageScrollbar({
       // on image scrollbar change, stop the CINE if it is playing
       cineService.stopClip(element, { viewportId });
       cineService.setCine({ id: viewportId, isPlaying: false });
+    }
+
+    if (viewport instanceof VolumeViewport) {
+      const jumpEvent = new CustomEvent('ohif-before-volume-scrollbar-jump', {
+        bubbles: true,
+        cancelable: true,
+        detail: { viewportId, imageIndex },
+      });
+      if (!viewport.element.dispatchEvent(jumpEvent)) return;
     }
 
     csUtils.jumpToSlice(viewport.element, {
@@ -90,7 +102,7 @@ function CornerstoneImageScrollbar({
 
   return (
     <ImageScrollbar
-      onChange={evt => onImageScrollbarChange(evt, viewportId)}
+      onChange={onImageScrollbarChange}
       max={imageSliceData.numberOfSlices ? imageSliceData.numberOfSlices - 1 : 0}
       height={scrollbarHeight}
       value={imageSliceData.imageIndex || 0}

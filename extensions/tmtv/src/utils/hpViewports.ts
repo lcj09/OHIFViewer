@@ -37,8 +37,8 @@ const ctAXIAL: AppTypes.HangingProtocol.Viewport = {
     toolGroupId: 'ctToolGroup', //CT工具组
     customViewportProps: { volumeLoadingProgressMode: tmtvLoadingProgressMode },
     initialImageOptions: {
-      // index: 5,
-      preset: 'first', // 'first', 'last', 'middle'
+      // 2026-11-30 功能说明：首屏对齐中心预取批次和 Fusion 的初始切层。
+      preset: 'middle',
     },
     syncGroups: [
       cameraPositionSync('axialSync'), //与其他轴向视图同步机制
@@ -123,8 +123,8 @@ const ptAXIAL: AppTypes.HangingProtocol.Viewport = {
     orientation: 'axial',
     toolGroupId: 'ptToolGroup',
     initialImageOptions: {
-      // index: 5,
-      preset: 'first', // 'first', 'last', 'middle'
+      // 2026-11-30 功能说明：首屏对齐中心预取批次和 Fusion 的初始切层。
+      preset: 'middle',
     },
     syncGroups: [
       cameraPositionSync('axialSync'),
@@ -485,6 +485,8 @@ const mipSAGITTAL: AppTypes.HangingProtocol.Viewport = {
       showPatientOverlay: true,
       // 2026-11-26 功能说明：还原布局时保留 MIP 的世界坐标旋转中心。
       preserveVolumeCamera: true,
+      // 2026-11-27 功能说明：只允许单检查矢状 MIP 参加 PET 优先预取的 URL 对照。
+      allowPetPrefetchTrial: true,
     },
   },
   displaySets: [
