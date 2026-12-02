@@ -13,6 +13,13 @@ const { sortStudyInstances, formatDate, createStudyBrowserTabs } = utils;
 
 const thumbnailNoImageModalities = ['SR', 'SEG', 'RTSTRUCT', 'RTPLAN', 'RTDOSE', 'DOC', 'PMAP'];
 
+type HistoricalStudyInteraction = { label: string; href?: string };
+type GetHistoricalStudyInteraction = (study: {
+  studyInstanceUid: string;
+  modalities: string;
+  description?: string;
+}) => HistoricalStudyInteraction | undefined;
+
 /**
  * Study Browser component that displays and manages studies and their display sets
  */
@@ -342,6 +349,52 @@ function PanelStudyBrowser({
   ]);
 
   const tabs = createStudyBrowserTabs(StudyInstanceUIDs, studyDisplayList, displaySets);
+  const getHistoricalStudyInteraction = customizationService.getCustomization(
+    'studyBrowser.getHistoricalStudyInteraction'
+  ) as GetHistoricalStudyInteraction | undefined;
+  const historicalStudyInteractions = new Map<string, HistoricalStudyInteraction>();
+
+  // 2026-12-01 功能说明：仅为模式定制命中的历史检查禁用缩略图拖放。
+  if (getHistoricalStudyInteraction) {
+    for (const study of studyDisplayList) {
+      if (!StudyInstanceUIDs.includes(study.studyInstanceUid)) {
+        const interaction = getHistoricalStudyInteraction(study);
+        if (interaction) {
+          historicalStudyInteractions.set(study.studyInstanceUid, interaction);
+        }
+      }
+    }
+
+    for (const tab of tabs) {
+      for (const study of tab.studies) {
+        if (historicalStudyInteractions.has(study.studyInstanceUid)) {
+          study.displaySets = study.displaySets.map(displaySet => ({
+            ...displaySet,
+            dragData: undefined,
+          }));
+        }
+      }
+    }
+  }
+
+  /** 2026-12-01 功能说明：双击受定制的历史缩略图时按序列打开独立阅片页或保持当前视图。 */
+  function handleHistoricalThumbnailDoubleClick(displaySetInstanceUID: string) {
+    if (!displaySetInstanceUID) {
+      return;
+    }
+    const displaySet = displaySetService.getDisplaySetByUID(displaySetInstanceUID);
+    const interaction = historicalStudyInteractions.get(displaySet?.StudyInstanceUID);
+    if (!interaction) {
+      return onDoubleClickThumbnailHandler(displaySetInstanceUID);
+    }
+    if (interaction.href) {
+      const url = new URL(interaction.href);
+      if (displaySet?.SeriesInstanceUID) {
+        url.searchParams.set('initialSeriesInstanceUID', displaySet.SeriesInstanceUID);
+      }
+      window.open(url.href, '_blank', 'noopener,noreferrer');
+    }
+  }
 
   // TODO: Should not fire this on "close"
   function _handleStudyClick(StudyInstanceUID) {
@@ -426,7 +479,29 @@ function PanelStudyBrowser({
         }}
         onClickUntrack={onClickUntrack}
         onClickThumbnail={() => {}}
-        onDoubleClickThumbnail={onDoubleClickThumbnailHandler}
+        onDoubleClickThumbnail={
+          getHistoricalStudyInteraction
+            ? handleHistoricalThumbnailDoubleClick
+            : onDoubleClickThumbnailHandler
+        }
+        renderStudyAction={studyInstanceUid => {
+          const interaction = historicalStudyInteractions.get(studyInstanceUid);
+          if (!interaction) {
+            return null;
+          }
+          return interaction.href ? (
+            <a
+              className="text-primary mx-2 mb-1 block text-xs underline"
+              href={interaction.href}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {interaction.label}
+            </a>
+          ) : (
+            <p className="text-muted-foreground mx-2 mb-1 text-xs">{interaction.label}</p>
+          );
+        }}
         activeDisplaySetInstanceUIDs={activeDisplaySetInstanceUIDs}
         showSettings={actionIcons.find(icon => icon.id === 'settings')?.value}
         viewPresets={viewPresets}

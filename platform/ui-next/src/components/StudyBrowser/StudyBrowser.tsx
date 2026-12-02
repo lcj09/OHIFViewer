@@ -17,6 +17,7 @@ const StudyBrowser = ({
   onClickThumbnail = noop,
   onDoubleClickThumbnail = noop,
   onClickUntrack = noop,
+  renderStudyAction,
   activeDisplaySetInstanceUIDs,
   servicesManager,
   showSettings,
@@ -53,6 +54,7 @@ const StudyBrowser = ({
               StudyMenuItems={StudyMenuItems}
               StudyInstanceUID={studyInstanceUid}
             />
+            {renderStudyAction?.(studyInstanceUid)}
           </React.Fragment>
         );
       }
@@ -87,6 +89,7 @@ const StudyBrowser = ({
 
 StudyBrowser.propTypes = {
   onClickTab: PropTypes.func.isRequired,
+  renderStudyAction: PropTypes.func,
   onClickStudy: PropTypes.func,
   onClickThumbnail: PropTypes.func,
   onDoubleClickThumbnail: PropTypes.func,

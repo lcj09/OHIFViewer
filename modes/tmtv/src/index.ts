@@ -4,6 +4,7 @@ import { id } from './id.js';
 import initToolGroups, { toolGroupIds } from './initToolGroups.js';
 import setCrosshairsConfiguration from './utils/setCrosshairsConfiguration.js';
 import setFusionActiveVolume from './utils/setFusionActiveVolume.js';
+import getHistoricalStudyInteraction from './utils/getHistoricalStudyInteraction';
 import i18n from 'i18next';
 import tmtvLesionService from '../../../extensions/tmtv/src/services/TMTVLesionService';
 import tmtvLesionHighlightService from '../../../extensions/tmtv/src/services/TMTVLesionHighlightService';
@@ -377,6 +378,7 @@ function modeFactory({ modeConfiguration }) {
       toolbarService.updateSection('BrushTools', ['Brush', 'Eraser', 'Threshold']);
 
       customizationService.setCustomizations({
+        'studyBrowser.getHistoricalStudyInteraction': { $set: getHistoricalStudyInteraction },
         // 2026-11-26 功能说明：TMTV 仅在 MIP 工具组显示方向字母，避免与阅片视口的四角信息重叠。
         'viewportOverlay.orientationMarkersToolGroup': 'mipToolGroup',
         'panelSegmentation.tableMode': {
