@@ -24,6 +24,7 @@
  */
 import { DICOMWeb, utils } from '@ohif/core';
 import { sortStudySeries } from '@ohif/core/src/utils/sortStudy';
+import normalizePatientIdElement from './utils/normalizePatientIdElement';
 
 const { getString, getName, getModalities } = DICOMWeb;
 
@@ -50,7 +51,7 @@ function processResults(qidoStudies) {//返回查询解析后的检查列表
       date: getString(qidoStudy['00080020']), // YYYYMMDD
       time: getString(qidoStudy['00080030']), // HHmmss.SSS (24-hour, minutes, seconds, fractional seconds)
       accession: getString(qidoStudy['00080050']) || '', // short string, probably a number?
-      mrn: getString(qidoStudy['00100020']) || '', // medicalRecordNumber
+      mrn: getString(normalizePatientIdElement(qidoStudy['00100020'])) || '', // medicalRecordNumber
       patientName: utils.formatPN(getName(qidoStudy['00100010'])) || '',
       instances: Number(getString(qidoStudy['00201208'])) || 0, // number
       description: getString(qidoStudy['00081030']) || '',

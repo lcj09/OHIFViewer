@@ -16,11 +16,21 @@ import { retrieveStudyMetadata, deleteStudyMetadataPromise, clearStudyMetadataPr
 import StaticWadoClient from './utils/StaticWadoClient';
 import getDirectURL from '../utils/getDirectURL';
 import { fixBulkDataURI } from './utils/fixBulkDataURI';
+import normalizePatientIdElement from './utils/normalizePatientIdElement';
 import {HeadersInterface} from '@ohif/core/src/types/RequestHeaders';
 
 const { DicomMetaDictionary, DicomDict } = dcmjs.data;
 
 const { naturalizeDataset, denaturalizeDataset } = DicomMetaDictionary;
+
+/** 2026-12-01 功能说明：在展开实例元数据前修正患者编号的类型，供阅片和患者匹配使用。 */
+function naturalizeInstanceMetadata(dataset) {
+  const patientId = dataset['00100020'];
+  const normalizedPatientId = normalizePatientIdElement(patientId);
+  return naturalizeDataset(
+    normalizedPatientId === patientId ? dataset : { ...dataset, '00100020': normalizedPatientId }
+  );
+}
 
 const ImplementationClassUID = '2.25.270695996825855179949881587723571202391.2.0.0';
 const ImplementationVersionName = 'OHIF-3.11.0';
@@ -453,7 +463,7 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
       );
 
       // first naturalize the data
-      const naturalizedInstancesMetadata = data.map(naturalizeDataset);
+      const naturalizedInstancesMetadata = data.map(naturalizeInstanceMetadata);
 
       const seriesSummaryMetadata = {};
       const instancesPerSeries = {};
@@ -564,7 +574,7 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
        * @returns naturalized dataset, with retrieveBulkData methods
        */
       const addRetrieveBulkData = instance => {
-        const naturalized = naturalizeDataset(instance);
+        const naturalized = naturalizeInstanceMetadata(instance);
 
         // if we know the server doesn't use bulkDataURI, then don't
         if (!dicomWebConfig.bulkDataURI?.enabled) {
