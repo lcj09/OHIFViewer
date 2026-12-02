@@ -55,7 +55,7 @@ export default function getHistoricalStudyInteraction({
   }
 
   return {
-    label: i18n.t('StudyBrowser:Open in new tab'),
+    label: i18n.t('StudyBrowser:Open'),
     href: url.href,
   };
 }

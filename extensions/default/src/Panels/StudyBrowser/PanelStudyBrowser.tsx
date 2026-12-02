@@ -20,6 +20,29 @@ type GetHistoricalStudyInteraction = (study: {
   description?: string;
 }) => HistoricalStudyInteraction | undefined;
 
+/** 2026-12-02 功能说明：复用历史阅片标签页，整页替换旧检查以释放原页面的影像和渲染资源。 */
+function openHistoricalStudyViewer(href: string) {
+  const viewer = window.open('', 'ohif-historical-study-viewer');
+  if (!viewer) {
+    return;
+  }
+
+  let currentHref: string | undefined;
+  try {
+    currentHref = viewer.location.href;
+    if (currentHref === 'about:blank') {
+      viewer.opener = null;
+    }
+  } catch {
+    // 登录重定向到其他域名时仍可导航，但不能读取其当前地址。
+  }
+
+  if (currentHref !== href) {
+    viewer.location.replace(href);
+  }
+  viewer.focus();
+}
+
 /**
  * Study Browser component that displays and manages studies and their display sets
  */
@@ -377,7 +400,7 @@ function PanelStudyBrowser({
     }
   }
 
-  /** 2026-12-01 功能说明：双击受定制的历史缩略图时按序列打开独立阅片页或保持当前视图。 */
+  /** 2026-12-02 功能说明：双击历史缩略图时在共用阅片标签页定位序列。 */
   function handleHistoricalThumbnailDoubleClick(displaySetInstanceUID: string) {
     if (!displaySetInstanceUID) {
       return;
@@ -392,7 +415,7 @@ function PanelStudyBrowser({
       if (displaySet?.SeriesInstanceUID) {
         url.searchParams.set('initialSeriesInstanceUID', displaySet.SeriesInstanceUID);
       }
-      window.open(url.href, '_blank', 'noopener,noreferrer');
+      openHistoricalStudyViewer(url.href);
     }
   }
 
@@ -489,17 +512,17 @@ function PanelStudyBrowser({
           if (!interaction) {
             return null;
           }
-          return interaction.href ? (
-            <a
-              className="text-primary mx-2 mb-1 block text-xs underline"
-              href={interaction.href}
-              target="_blank"
-              rel="noopener noreferrer"
+          const { href, label } = interaction;
+          return href ? (
+            <button
+              type="button"
+              className="text-primary mx-2 mb-1 self-start text-xs underline"
+              onClick={() => openHistoricalStudyViewer(href)}
             >
-              {interaction.label}
-            </a>
+              {label}
+            </button>
           ) : (
-            <p className="text-muted-foreground mx-2 mb-1 text-xs">{interaction.label}</p>
+            <p className="text-muted-foreground mx-2 mb-1 text-xs">{label}</p>
           );
         }}
         activeDisplaySetInstanceUIDs={activeDisplaySetInstanceUIDs}
