@@ -60,14 +60,22 @@ export const modeInstance = {
     routeName: 'viewer',
     displayName: i18n.t('Modes:Basic Viewer'),
     // 2026-12-02 功能说明：基础查看器创建普通测量时不发起序列追踪。
+    // 2026-12-03 功能说明：屏蔽基础查看器布局下拉菜单中的“高级”分区（多平面重建/三维布局等），
+    // 仅在本模式下生效（Mode 作用域，切换模式自动清除），不影响 tmtv 等其他模式。
     onModeEnter(props: withAppTypes) {
       props.servicesManager.services.customizationService.setCustomizations({
         'measurement.disableTrackingOnMeasure': { $set: true },
+        'layoutSelector.advancedPresetGenerator': () => [],
       });
       basicModeInstance.onModeEnter.call(this, props);
     },
     toolbarButtons: [
-      ...basicModeInstance.toolbarButtons,
+      // 2026-12-03 功能说明：布局按钮增加“布局”文字标签，与 TMTV 模式的布局按钮外观保持一致（仅基础查看器生效，不影响其他模式）。
+      ...basicModeInstance.toolbarButtons.map(button =>
+        button.id === 'Layout'
+          ? { ...button, props: { ...button.props, label: '布局' } }
+          : button
+      ),
       // 2026-12-03 功能说明：复用已有描边图标和删除命令，移除基础查看器中选中的测量标注。
       {
         id: 'DeleteSelectedMeasurement',

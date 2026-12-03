@@ -11,6 +11,8 @@ function ToolbarLayoutSelectorWithServices({
   servicesManager,
   rows = 3,
   columns = 4,
+  // 2026-12-03 功能说明：可选 label，传入后触发按钮显示“图标+文字标签”（与 TMTV 模式布局按钮外观一致）；不传保持纯图标样式。
+  label,
   ...props
 }) {
   const { customizationService } = servicesManager.services;
@@ -137,7 +139,10 @@ function ToolbarLayoutSelectorWithServices({
         onSelectionChange={handleSelectionChange}
         {...props}
       >
-        <LayoutSelector.Trigger tooltip={t('Change layout')} />
+        <LayoutSelector.Trigger
+          tooltip={t('Change layout')}
+          label={label}
+        />
         <LayoutSelector.Content>
           {/* Left side - Presets */}
           {(commonPresets.length > 0 || advancedPresets.length > 0) && (
@@ -154,7 +159,8 @@ function ToolbarLayoutSelectorWithServices({
                       />
                     ))}
                   </LayoutSelector.PresetSection>
-                  <LayoutSelector.Divider />
+                  {/* 2026-12-03 功能说明：高级分区被屏蔽（为空）时不渲染分割线，避免残留悬空线条；对 tmtv 等有高级分区的模式无影响。 */}
+                  {advancedPresets.length > 0 && <LayoutSelector.Divider />}
                 </>
               )}
 
