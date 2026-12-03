@@ -29,7 +29,10 @@ export const longitudinalInstance = {
   props: {
     ...basicLayout.props,
     leftPanels: [tracked.thumbnailList],
-    rightPanels: [cornerstone.segmentation, tracked.measurements],
+    // 2026-12-03 功能说明：基础查看器屏蔽右侧面板（分割/测量面板图标条）——置空 rightPanels，
+    // panelService 不注册右侧面板，布局的 hasRightPanels 为 false，右侧竖条完全不渲染；
+    // basicLayout 原始定义保留未删除，后续要恢复改回即可。
+    rightPanels: [],
     viewports: [
       {
         namespace: tracked.viewport,
