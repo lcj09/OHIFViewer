@@ -71,11 +71,17 @@ export const modeInstance = {
     },
     toolbarButtons: [
       // 2026-12-03 功能说明：布局按钮增加“布局”文字标签，与 TMTV 模式的布局按钮外观保持一致（仅基础查看器生效，不影响其他模式）。
-      ...basicModeInstance.toolbarButtons.map(button =>
-        button.id === 'Layout'
-          ? { ...button, props: { ...button.props, label: '布局' } }
-          : button
-      ),
+      ...basicModeInstance.toolbarButtons.map(button => {
+        if (button.id === 'Layout') {
+          return { ...button, props: { ...button.props, label: '布局' } };
+        }
+        // 2026-12-03 功能说明：基础查看器将切片滚动按钮及提示显示为“堆栈”。
+        if (button.id === 'StackScroll') {
+          const label = i18n.t('Buttons:Stack');
+          return { ...button, props: { ...button.props, label, tooltip: label } };
+        }
+        return button;
+      }),
       // 2026-12-03 功能说明：复用已有描边图标和删除命令，移除基础查看器中选中的测量标注。
       {
         id: 'DeleteSelectedMeasurement',
@@ -94,7 +100,24 @@ export const modeInstance = {
     toolbarSections: {
       ...basicModeInstance.toolbarSections,
       // 2026-12-02 功能说明：在基础查看器的主工具栏屏蔽图像捕获入口，保留功能实现。
-      primary: basicModeInstance.toolbarSections.primary.filter(toolId => toolId !== 'Capture'),
+      // 2026-12-03 功能说明：MoreTools 下拉改为平铺——重置视图/顺时针旋转/水平翻转/
+      // 图像切片同步/参考线/堆栈/灰度反转/探针 8 个按钮直接显示在主工具栏，移除下拉入口本身。
+      primary: [
+        ...basicModeInstance.toolbarSections.primary.filter(
+          toolId => toolId !== 'Capture' && toolId !== 'MoreTools'
+        ),
+        'Reset',
+        'rotate-right',
+        'flipHorizontal',
+        'ImageSliceSync',
+        'ReferenceLines',
+        'StackScroll',
+        'invert',
+        'Probe',
+      ],
+      // 2026-12-03 功能说明：MoreTools 下拉中未圈选的工具（图像叠加/动态播放/角度/Cobb 角/
+      // 放大/定标/DICOM 标签浏览器等）暂时屏蔽：该分区置空，按钮定义在 mode-basic 中原样保留。
+      MoreTools: [],
       // 2026-12-03 功能说明：测量菜单末尾提供删除入口，继续屏蔽样条 ROI 和智能边缘工具。
       MeasurementTools: [
         ...basicModeInstance.toolbarSections.MeasurementTools.filter(

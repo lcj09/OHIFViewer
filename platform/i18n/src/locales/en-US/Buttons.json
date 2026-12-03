@@ -47,6 +47,7 @@
   "Print": "Print",
   "Save current viewport layout as a local image": "Save current viewport layout as a local image",
   "Stack Scroll": "Stack Scroll",
+  "Stack": "Stack",
   "Stack Image Sync": "Stack Image Sync",
   "Stop": "$t(Common:Stop)",
   "Themes": "Themes",
