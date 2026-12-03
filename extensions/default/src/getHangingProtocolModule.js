@@ -1,4 +1,5 @@
 import { hpMN, hpMN8 } from './hangingprotocols/hpMNGrid';
+import hpBasicViewer2x2 from './hangingprotocols/hpBasicViewer'; // 2026-12-03 新增：基础查看器默认 2x2 布局协议
 import hpMNCompare from './hangingprotocols/hpCompare';
 import hpMammography from './hangingprotocols/hpMammo';
 import hpScale from './hangingprotocols/hpScale';
@@ -148,6 +149,11 @@ function getHangingProtocolModule() {
     {
       name: hpMN8.id,
       protocol: hpMN8,
+    },
+    // 2026-12-03 新增：基础查看器默认 2x2 网格布局协议（仅 longitudinal 模式引用）
+    {
+      name: hpBasicViewer2x2.id,
+      protocol: hpBasicViewer2x2,
     },
   ];
 }

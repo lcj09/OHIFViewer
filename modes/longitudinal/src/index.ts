@@ -62,6 +62,9 @@ export const modeInstance = {
     id,
     routeName: 'viewer',
     displayName: i18n.t('Modes:Basic Viewer'),
+    // 2026-12-03 功能说明：基础查看器默认使用 2x2 网格挂片协议（basicViewer2x2，前 4 个
+    // 含图像序列依次入四象限），替代原 'default' 1x1 协议；仅本模式引用，不影响 tmtv（MPR 协议）。
+    hangingProtocol: 'basicViewer2x2',
     // 2026-12-02 功能说明：基础查看器创建普通测量时不发起序列追踪。
     // 2026-12-03 功能说明：屏蔽基础查看器布局下拉菜单中的“高级”分区（多平面重建/三维布局等），
     // 仅在本模式下生效（Mode 作用域，切换模式自动清除），不影响 tmtv 等其他模式。
