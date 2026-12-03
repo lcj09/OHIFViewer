@@ -66,14 +66,34 @@ export const modeInstance = {
       });
       basicModeInstance.onModeEnter.call(this, props);
     },
+    toolbarButtons: [
+      ...basicModeInstance.toolbarButtons,
+      // 2026-12-03 功能说明：复用已有描边图标和删除命令，移除基础查看器中选中的测量标注。
+      {
+        id: 'DeleteSelectedMeasurement',
+        uiType: 'ohif.toolButton',
+        props: {
+          icon: 'Delete',
+          label: i18n.t('MeasurementTable:Delete'),
+          tooltip: i18n.t('ContextMenu:Delete measurement'),
+          commands: {
+            commandName: 'deleteActiveAnnotation',
+            context: 'CORNERSTONE',
+          },
+        },
+      },
+    ],
     toolbarSections: {
       ...basicModeInstance.toolbarSections,
       // 2026-12-02 功能说明：在基础查看器的主工具栏屏蔽图像捕获入口，保留功能实现。
       primary: basicModeInstance.toolbarSections.primary.filter(toolId => toolId !== 'Capture'),
-      // 2026-12-02 功能说明：在基础查看器的测量菜单屏蔽样条 ROI 和智能边缘工具，保留工具注册。
-      MeasurementTools: basicModeInstance.toolbarSections.MeasurementTools.filter(
-        toolId => toolId !== 'SplineROI' && toolId !== 'LivewireContour'
-      ),
+      // 2026-12-03 功能说明：测量菜单末尾提供删除入口，继续屏蔽样条 ROI 和智能边缘工具。
+      MeasurementTools: [
+        ...basicModeInstance.toolbarSections.MeasurementTools.filter(
+          toolId => toolId !== 'SplineROI' && toolId !== 'LivewireContour'
+        ),
+        'DeleteSelectedMeasurement',
+      ],
     },
     routes: [
       longitudinalRoute
