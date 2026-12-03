@@ -59,6 +59,22 @@ export const modeInstance = {
     id,
     routeName: 'viewer',
     displayName: i18n.t('Modes:Basic Viewer'),
+    // 2026-12-02 功能说明：基础查看器创建普通测量时不发起序列追踪。
+    onModeEnter(props: withAppTypes) {
+      props.servicesManager.services.customizationService.setCustomizations({
+        'measurement.disableTrackingOnMeasure': { $set: true },
+      });
+      basicModeInstance.onModeEnter.call(this, props);
+    },
+    toolbarSections: {
+      ...basicModeInstance.toolbarSections,
+      // 2026-12-02 功能说明：在基础查看器的主工具栏屏蔽图像捕获入口，保留功能实现。
+      primary: basicModeInstance.toolbarSections.primary.filter(toolId => toolId !== 'Capture'),
+      // 2026-12-02 功能说明：在基础查看器的测量菜单屏蔽样条 ROI 和智能边缘工具，保留工具注册。
+      MeasurementTools: basicModeInstance.toolbarSections.MeasurementTools.filter(
+        toolId => toolId !== 'SplineROI' && toolId !== 'LivewireContour'
+      ),
+    },
     routes: [
       longitudinalRoute
     ],

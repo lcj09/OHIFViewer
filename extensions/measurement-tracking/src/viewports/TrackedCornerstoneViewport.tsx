@@ -19,8 +19,13 @@ function TrackedCornerstoneViewport(
     servicesManager: AppTypes.Services;
   };
 
-  const { measurementService, cornerstoneViewportService, viewportGridService, toolbarService } =
-    servicesManager.services;
+  const {
+    measurementService,
+    cornerstoneViewportService,
+    viewportGridService,
+    toolbarService,
+    customizationService,
+  } = servicesManager.services;
 
   // Todo: handling more than one displaySet on the same viewport
   const displaySet = displaySets[0];
@@ -107,6 +112,7 @@ function TrackedCornerstoneViewport(
   }, [isTracked]);
 
   /**
+   * 2026-12-02 功能说明：按模式控制新增测量是否触发序列追踪，保留测量事件和已有追踪的更新。
    * The effect for listening to measurement service measurement added events
    * and in turn firing an event to update the measurement tracking state machine.
    * The TrackedCornerstoneViewport is the best place for this because when
@@ -135,6 +141,9 @@ function TrackedCornerstoneViewport(
             } = measurement;
 
             sendTrackedMeasurementsEvent('SET_DIRTY', { SeriesInstanceUID });
+            if (customizationService.getCustomization('measurement.disableTrackingOnMeasure')) {
+              return;
+            }
             sendTrackedMeasurementsEvent('TRACK_SERIES', {
               viewportId,
               StudyInstanceUID,
@@ -152,7 +161,13 @@ function TrackedCornerstoneViewport(
         unsub();
       });
     };
-  }, [measurementService, sendTrackedMeasurementsEvent, viewportId, viewportGridService]);
+  }, [
+    customizationService,
+    measurementService,
+    sendTrackedMeasurementsEvent,
+    viewportId,
+    viewportGridService,
+  ]);
 
   const switchMeasurement = useCallback(
     direction => {
