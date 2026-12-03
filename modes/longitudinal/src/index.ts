@@ -116,6 +116,22 @@ export const modeInstance = {
           const label = i18n.t('Buttons:Stack');
           return { ...button, props: { ...button.props, label, tooltip: label } };
         }
+        // 2026-12-03 功能说明：图像切片同步按钮图标改为与 TMTV 同步按钮一致的 icon-sync，
+        // 标签由“图像切片同步”改为“同步”。
+        if (button.id === 'ImageSliceSync') {
+          return {
+            ...button,
+            props: { ...button.props, icon: 'icon-sync', label: '同步' },
+          };
+        }
+        // 2026-12-03 功能说明：灰度反转按钮标签改为“反色”，图标换为新加的 icon-invert-color
+        // （半填充圆形，取自桌面 反色.svg）。
+        if (button.id === 'invert') {
+          return {
+            ...button,
+            props: { ...button.props, icon: 'icon-invert-color', label: '反色' },
+          };
+        }
         return button;
       }),
       // 2026-12-03 功能说明：复用已有描边图标和删除命令，移除基础查看器中选中的测量标注。

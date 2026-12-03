@@ -6,6 +6,10 @@ import type { IconProps } from '../types';
 // fill="currentColor" 使图标继承文字颜色，适配深色/浅色主题
 export const IconSync = (props: IconProps) => (
   <svg
+    // 2026-12-03 功能说明：显式 28px 尺寸与标准工具图标（Tools.tsx）一致，
+    // 无 CSS 尺寸类时兜底，保证工具栏按钮和文字对齐；tmtv 侧 className(h-7 w-7) 的 CSS 优先，不受影响。
+    width="28px"
+    height="28px"
     xmlns="http://www.w3.org/2000/svg"
     viewBox="0 0 1024 1024"
     {...props}
