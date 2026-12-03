@@ -125,6 +125,10 @@ export const modeInstance = {
         ),
         'DeleteSelectedMeasurement',
       ],
+      // 2026-12-03 功能说明：视口左上角置空——数据叠加(dataOverlayMenu)暂时屏蔽（按钮定义保留），
+      // 方位切换(orientationMenu)移到左下角、置于窗位前面，与 tmtv 模式布局一致。
+      'viewportActionMenu.topLeft': [],
+      'viewportActionMenu.bottomLeft': ['orientationMenu', 'windowLevelMenu'],
     },
     routes: [
       longitudinalRoute
