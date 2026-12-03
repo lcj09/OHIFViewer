@@ -66,6 +66,42 @@ export const modeInstance = {
       props.servicesManager.services.customizationService.setCustomizations({
         'measurement.disableTrackingOnMeasure': { $set: true },
         'layoutSelector.advancedPresetGenerator': () => [],
+        // 2026-12-03 功能说明：基础查看器视口叠加层上移，消除四角信息上方的空行
+        // （默认 .overlay-top 有 2.15rem 顶部留白），与 tmtv 的处理一致。
+        'viewportOverlay.topOffset': '0',
+        // 2026-12-03 功能说明：基础查看器视口右上角叠加患者信息（姓名 / 性别年龄 / 登记号），
+        // 与 tmtv 模式右上角保持一致；左上（检查日期+序列描述）、左下（窗宽窗位）、
+        // 右下（实例号 I: xxx (x/x)）沿用默认定制，无需覆盖。
+        'viewportOverlay.topRight': [
+          {
+            id: 'BasicViewerPatientName',
+            inheritsFrom: 'ohif.overlayItem',
+            title: 'Patient Name',
+            condition: ({ referenceInstance }) => referenceInstance?.PatientName,
+            // PatientName 为 DICOM PN 类型（对象 {Alphabetic}），必须用 formatPN 转字符串，
+            // 直接返回对象会导致 React 渲染报错
+            contentF: ({ referenceInstance, formatters: { formatPN } }) =>
+              formatPN(referenceInstance.PatientName),
+          },
+          {
+            id: 'BasicViewerPatientSexAge',
+            inheritsFrom: 'ohif.overlayItem',
+            title: 'Sex Age',
+            condition: ({ referenceInstance }) =>
+              referenceInstance && (referenceInstance.PatientSex || referenceInstance.PatientAge),
+            contentF: ({ referenceInstance }) =>
+              [referenceInstance.PatientSex, referenceInstance.PatientAge]
+                .filter(Boolean)
+                .join(' '),
+          },
+          {
+            id: 'BasicViewerPatientID',
+            inheritsFrom: 'ohif.overlayItem',
+            title: 'Patient ID',
+            condition: ({ referenceInstance }) => referenceInstance?.PatientID,
+            contentF: ({ referenceInstance }) => referenceInstance.PatientID,
+          },
+        ],
       });
       basicModeInstance.onModeEnter.call(this, props);
     },
