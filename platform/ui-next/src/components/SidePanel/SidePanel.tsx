@@ -33,6 +33,13 @@ type SidePanelProps = {
   // 2026-12-04 功能说明：单面板（tabs.length===1）标题对齐方式，默认居中保持原行为；
   // 基础查看器通过 'sidePanel.leftPanelTitleAlignLeft' 定制传 'left' 实现标题左对齐。
   oneTabLabelAlign?: 'center' | 'left';
+  // 2026-12-04 功能说明：面板收起按钮图标名覆盖（Icons[name] 取用）。不传时保持原
+  // SidePanelCloseLeft / SidePanelCloseRight；基础查看器左侧与 TMTV 左右两侧通过
+  // customization 'sidePanel.leftCloseIconName' / 'sidePanel.rightCloseIconName' 传入。
+  closeIconName?: string;
+  // 2026-12-04 功能说明：true 时折叠态竖条不显示面板 tab 图标（如缩略图面板图标，
+  // 见 getCloseStateComponent）；展开态 tab 切换按钮不受影响；默认 false 保持原行为。
+  hideCollapsedTabIcons?: boolean;
 };
 
 type StyleMap = {
@@ -202,6 +209,8 @@ const SidePanel = ({
   collapsedOutsideBorderSize = 4,
   hideTabs = false,
   oneTabLabelAlign = 'center',
+  closeIconName,
+  hideCollapsedTabIcons = false,
 }: SidePanelProps) => {
   const [panelOpen, setPanelOpen] = useState(isExpanded);
   const [activeTabIndex, setActiveTabIndex] = useState(activeTabIndexProp ?? 0);
@@ -302,12 +311,24 @@ const SidePanel = ({
           }}
           data-cy={`side-panel-header-${side}`}
         >
-          <Icons.NavigationPanelReveal
-            className={classnames('text-primary', side === 'left' && 'rotate-180 transform')}
-          />
+          {/* 2026-12-04 功能说明：折叠态（点击展开）按钮图标也支持 closeIconName 定制覆盖
+              （基础查看器左侧 / TMTV 左右两侧，与展开态同一图标，左侧沿用原 rotate-180 约定）。
+              未定制时保持原 NavigationPanelReveal 箭头。 */}
+          {closeIconName
+            ? React.createElement(Icons[closeIconName] || Icons.MissingIcon, {
+                className: classnames('text-primary', side === 'left' && 'rotate-180 transform'),
+              })
+            : (
+              <Icons.NavigationPanelReveal
+                className={classnames('text-primary', side === 'left' && 'rotate-180 transform')}
+              />
+            )}
         </div>
         {/* [2026-09-04 新增] hideTabs 时折叠态也不显示竖排 tab 图标 */}
-        {!hideTabs && (
+        {/* 2026-12-04 功能说明：hideCollapsedTabIcons（customization
+            'sidePanel.hideCollapsedTabIcons'，仅左侧面板传入）单独屏蔽折叠态竖条的
+            缩略图面板 tab 图标，展开态面板不受影响；原渲染实现保留。 */}
+        {!hideTabs && !hideCollapsedTabIcons && (
         <div className={classnames('mt-3 flex flex-col space-y-3')}>
           {_childComponents.map((childComponent, index) => (
             <Tooltip key={index}>
@@ -363,7 +384,8 @@ const SidePanel = ({
         }}
         data-cy={`side-panel-header-${side}`}
       >
-        {React.createElement(Icons[openStateIconName[side]] || Icons.MissingIcon, {
+        {/* 2026-12-04 功能说明：closeIconName 定制覆盖收起按钮图标（默认原箭头图标）。 */}
+        {React.createElement(Icons[closeIconName || openStateIconName[side]] || Icons.MissingIcon, {
           className: 'text-primary',
         })}
       </div>
@@ -464,10 +486,14 @@ const SidePanel = ({
           onClick={() => updatePanelOpen(false)}
           data-cy={`side-panel-header-${side}`}
         >
-          {React.createElement(Icons[openStateIconName[side]] || Icons.MissingIcon, {
-            className: 'text-primary',
-            style: { width: '16px', height: '16px' },
-          })}
+          {React.createElement(
+            // 2026-12-04 功能说明：closeIconName 定制覆盖收起按钮图标（hideTabs 分支，同上）。
+            Icons[closeIconName || openStateIconName[side]] || Icons.MissingIcon,
+            {
+              className: 'text-primary',
+              style: { width: '16px', height: '16px' },
+            }
+          )}
         </div>
       );
     }

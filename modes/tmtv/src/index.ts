@@ -384,6 +384,13 @@ function modeFactory({ modeConfiguration }) {
         // 切换模式自动清除）。
         'sidePanel.leftPanelTitle': '缩略图',
         'sidePanel.leftPanelTitleAlignLeft': { $set: true },
+        // 2026-12-04 功能说明：TMTV 左、右两侧面板收起按钮图标均换为 IconCollapsePanel
+        // （桌面 收起面板.svg）；基础查看器仅注册左侧（见 longitudinal 模式）。
+        'sidePanel.leftCloseIconName': 'IconCollapsePanel',
+        'sidePanel.rightCloseIconName': 'IconCollapsePanel',
+        // 2026-12-04 功能说明：屏蔽折叠态竖条上的缩略图面板 tab 图标（仅左侧生效，
+        // 右侧面板 tab 图标不受影响），移除本行注册即可恢复。
+        'sidePanel.hideCollapsedTabIcons': { $set: true },
         // 2026-12-04 功能说明：TMTV 缩略图面板头部 settings 滑条图标隐藏，其位置直接渲染
         // “全部”检查下拉框（StudyBrowserViewOptions，无需点击图标即可切换检查），与基础
         // 查看器行为保持一致。实现见 PanelStudyBrowser / PanelStudyBrowserHeader，原图标渲染

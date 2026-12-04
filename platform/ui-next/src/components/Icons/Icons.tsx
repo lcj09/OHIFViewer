@@ -199,6 +199,7 @@ import Link from './Sources/Link';
 import IconColorLUT from './Sources/IconColorLUT';
 import IconSync from './Sources/IconSync'; // [2026-08-06 新增] 同步图标
 import IconInvertColor from './Sources/IconInvertColor'; // 2026-12-03 新增：反色图标（基础查看器"反色"按钮）
+import IconCollapsePanel from './Sources/IconCollapsePanel'; // 2026-12-04 新增：收起面板图标（基础查看器左侧 / TMTV 左右两侧面板收起按钮）
 import CTAAA from '../../../assets/images/CT-AAA.png';
 import CTAAA2 from '../../../assets/images/CT-AAA2.png';
 import CTAir from '../../../assets/images/CT-Air.png';
@@ -526,6 +527,8 @@ export const Icons = {
   Show,
   SidePanelCloseLeft,
   SidePanelCloseRight,
+  // 2026-12-04 新增：收起面板图标（SidePanel 通过 Icons[name] 按名取用，customization 传入）
+  IconCollapsePanel,
   SocialGithub,
   SortingAscending,
   SortingDescending,
@@ -677,6 +680,7 @@ export const Icons = {
   'icon-color-lut': (props: IconProps) => IconColorLUT(props),
   'icon-sync': (props: IconProps) => IconSync(props),
   'icon-invert-color': (props: IconProps) => IconInvertColor(props), // 2026-12-03 新增：反色图标
+  'icon-collapse-panel': (props: IconProps) => IconCollapsePanel(props), // 2026-12-04 新增：收起面板图标
   'icon-link': (props: IconProps) => Link(props),
   'icon-clear': (props: IconProps) => Clear(props),
   'icon-search': (props: IconProps) => Search(props),

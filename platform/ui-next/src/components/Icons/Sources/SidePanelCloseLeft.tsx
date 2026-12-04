@@ -10,7 +10,9 @@ export const SidePanelCloseLeft = (props: IconProps) => (
     xmlns="http://www.w3.org/2000/svg"
     {...props}
   >
-    <title>icon-panel-close-left</title>
+    {/* 2026-12-04 功能说明：悬浮提示由英文标识符 icon-panel-close-left 改为中文“收起面板”
+        （浏览器原生 SVG title 提示，基础查看器与 tmtv 共用）。 */}
+    <title>收起面板</title>
     <g
       id="Artboards-Updated"
       stroke="none"

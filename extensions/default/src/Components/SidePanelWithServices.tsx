@@ -57,6 +57,22 @@ const SidePanelWithServices = ({
       ? tabs.map((tab, index) => (index === 0 ? { ...tab, label: leftPanelTitle } : tab))
       : tabs;
 
+  // 2026-12-04 功能说明：面板收起按钮图标定制（Mode 作用域）。基础查看器仅左侧、
+  // TMTV 左右两侧在各自 onModeEnter 注册 'sidePanel.leftCloseIconName' /
+  // 'sidePanel.rightCloseIconName' 为 'IconCollapsePanel'（桌面 收起面板.svg）；
+  // 未注册的面板/模式保持原 SidePanelCloseLeft / SidePanelCloseRight 图标。
+  const closeIconNameOverride =
+    side === 'left'
+      ? customizationService.getCustomization('sidePanel.leftCloseIconName')
+      : customizationService.getCustomization('sidePanel.rightCloseIconName');
+
+  // 2026-12-04 功能说明：屏蔽折叠态竖条的面板 tab 图标（仅左侧面板生效，即屏蔽缩略图
+  // 面板图标；右侧面板不受影响）。基础查看器与 TMTV 均在 onModeEnter 注册
+  // 'sidePanel.hideCollapsedTabIcons'，移除注册即可恢复图标。
+  const hideCollapsedTabIcons =
+    side === 'left' &&
+    customizationService.getCustomization('sidePanel.hideCollapsedTabIcons') === true;
+
   const handleActiveTabIndexChange = useCallback(
     ({ activeTabIndex }) => {
       const { activeViewportId: viewportId } = viewportGridService.getState();
@@ -131,6 +147,8 @@ const SidePanelWithServices = ({
       side={side}
       tabs={displayTabs}
       oneTabLabelAlign={leftPanelTitleAlignLeft ? 'left' : 'center'}
+      closeIconName={closeIconNameOverride}
+      hideCollapsedTabIcons={hideCollapsedTabIcons}
       activeTabIndex={activeTabIndex}
       isExpanded={sidePanelExpanded}
       onOpen={handleOpen}

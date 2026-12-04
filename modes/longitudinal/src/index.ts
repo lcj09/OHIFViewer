@@ -81,6 +81,12 @@ export const modeInstance = {
         // 切换模式自动清除；tmtv 未设置，标题“检查”与居中样式均不受影响）。
         'sidePanel.leftPanelTitle': '缩略图',
         'sidePanel.leftPanelTitleAlignLeft': { $set: true },
+        // 2026-12-04 功能说明：基础查看器左侧面板收起按钮图标换为 IconCollapsePanel
+        // （桌面 收起面板.svg）；右侧面板本模式已置空（rightPanels: []），无需设置。
+        'sidePanel.leftCloseIconName': 'IconCollapsePanel',
+        // 2026-12-04 功能说明：屏蔽折叠态竖条上的缩略图面板 tab 图标（折叠后只留
+        // 展开/收起按钮），移除本行注册即可恢复图标。
+        'sidePanel.hideCollapsedTabIcons': { $set: true },
         // 2026-12-04 功能说明：基础查看器缩略图面板头部 settings 滑条图标隐藏，其位置直接
         // 渲染“全部”检查下拉框（StudyBrowserViewOptions，无需点击图标即可切换检查）。
         // Mode 作用域，tmtv 未设置：tmtv 的 settings 图标及点击展开下拉的原有行为保持不变。
