@@ -102,10 +102,16 @@ function ViewerHeader({ appConfig }: withAppTypes<{ appConfig: AppTypes.Config }
     });
   }
 
+  // 2026-12-04 功能说明：支持 Mode 作用域隐藏返回按钮（基础查看器通过 customization
+  // 'viewerHeader.hideReturnButton' 设置为 true）。未设置时保持原逻辑（appConfig.showStudyList），
+  // tmtv 等其他模式不受影响。
+  const hideReturnButton =
+    customizationService.getCustomization('viewerHeader.hideReturnButton') === true;
+
   return (
     <Header
       menuOptions={[]}
-      isReturnEnabled={!!appConfig.showStudyList}
+      isReturnEnabled={!!appConfig.showStudyList && !hideReturnButton}
       onClickReturnButton={onClickReturnButton}
       WhiteLabeling={appConfig.whiteLabeling}
       showLogoText={false}

@@ -72,6 +72,9 @@ export const modeInstance = {
       props.servicesManager.services.customizationService.setCustomizations({
         'measurement.disableTrackingOnMeasure': { $set: true },
         'layoutSelector.advancedPresetGenerator': () => [],
+        // 2026-12-04 功能说明：基础查看器隐藏头部返回按钮（Mode 作用域，切换模式自动清除；
+        // tmtv 未设置该项，返回按钮不受影响）。
+        'viewerHeader.hideReturnButton': { $set: true },
         // 2026-12-03 功能说明：基础查看器视口叠加层上移，消除四角信息上方的空行
         // （默认 .overlay-top 有 2.15rem 顶部留白），与 tmtv 的处理一致。
         'viewportOverlay.topOffset': '0',
