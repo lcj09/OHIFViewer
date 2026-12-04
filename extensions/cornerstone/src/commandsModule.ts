@@ -1939,6 +1939,51 @@ function commandsModule({
         viewport.render();
       }
     },
+    // 2026-12-04 功能说明：删除当前活动视口的全部测量标注（无需先选中）。
+    // 实现方式：取当前视口 displaySet 的 SeriesInstanceUID 集合，过滤 measurementService 中
+    // referenceSeriesUID 匹配的测量并逐个 remove（remove 会同步删除 cornerstone 标注并刷新
+    // 测量表格）。适用于基础查看器（stack 视口、每视口单序列）。
+    // 新增命令，不改原有 deleteActiveAnnotation，不影响 tmtv。
+    clearActiveViewportMeasurements: () => {
+      const { viewportGridService, measurementService } = servicesManager.services;
+      const activeViewportId = viewportGridService.getActiveViewportId();
+      if (!activeViewportId) {
+        return;
+      }
+
+      try {
+        const displaySets =
+          cornerstoneViewportService.getViewportDisplaySets(activeViewportId) || [];
+        const seriesUIDs = new Set(
+          displaySets.map(ds => ds?.SeriesInstanceUID).filter(Boolean)
+        );
+        if (!seriesUIDs.size) {
+          return;
+        }
+
+        // 先取快照再删除（remove 过程中 measurements 集合会变化）
+        const toRemove = measurementService
+          .getMeasurements()
+          .filter(m => seriesUIDs.has(m.referenceSeriesUID))
+          .map(m => m.uid);
+
+        toRemove.forEach(uid => measurementService.remove(uid));
+
+        // Re-render the active viewport
+        const viewport = cornerstoneViewportService.getCornerstoneViewport(activeViewportId);
+        if (viewport) {
+          viewport.render();
+        }
+      } catch (error) {
+        // 错误日志包含错误类型、发生位置、视口 id
+        console.error(
+          '[clearActiveViewportMeasurements] 清除视口测量失败:',
+          error,
+          'activeViewportId=',
+          activeViewportId
+        );
+      }
+    },
     setDisplaySetsForViewports: ({ viewportsToUpdate }) => {
       const { cineService, viewportGridService } = servicesManager.services;
       // Stopping the cine of modified viewports before changing the viewports to
@@ -2908,6 +2953,10 @@ function commandsModule({
     },
     deleteActiveAnnotation: {
       commandFn: actions.deleteActiveAnnotation,
+    },
+    // 2026-12-04 新增：删除当前活动视口的全部测量（无需选中）
+    clearActiveViewportMeasurements: {
+      commandFn: actions.clearActiveViewportMeasurements,
     },
     setDisplaySetsForViewports: actions.setDisplaySetsForViewports,
     undo: actions.undo,

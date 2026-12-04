@@ -140,7 +140,8 @@ export const modeInstance = {
         }
         return button;
       }),
-      // 2026-12-03 功能说明：复用已有描边图标和删除命令，移除基础查看器中选中的测量标注。
+      // 2026-12-04 功能说明：删除按钮改为删除当前活动视口的全部测量（无需先选中测量标注）。
+      // 命令 clearActiveViewportMeasurements 为新增命令，原 deleteActiveAnnotation（删选中）保留未动。
       {
         id: 'DeleteSelectedMeasurement',
         uiType: 'ohif.toolButton',
@@ -149,7 +150,7 @@ export const modeInstance = {
           label: i18n.t('MeasurementTable:Delete'),
           tooltip: i18n.t('ContextMenu:Delete measurement'),
           commands: {
-            commandName: 'deleteActiveAnnotation',
+            commandName: 'clearActiveViewportMeasurements',
             context: 'CORNERSTONE',
           },
         },
