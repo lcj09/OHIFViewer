@@ -2,7 +2,12 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useImageViewer } from '@ohif/ui-next';
 import { useSystem, utils } from '@ohif/core';
 import { useNavigate } from 'react-router-dom';
-import { useViewportGrid, StudyBrowser, Separator } from '@ohif/ui-next';
+import {
+  useViewportGrid,
+  StudyBrowser,
+  StudyBrowserViewOptions,
+  Separator,
+} from '@ohif/ui-next';
 import { PanelStudyBrowserHeader } from './PanelStudyBrowserHeader';
 import { defaultActionIcons } from './constants';
 import MoreDropdownMenu from '../../Components/MoreDropdownMenu';
@@ -371,7 +376,14 @@ function PanelStudyBrowser({
     customMapDisplaySets,
   ]);
 
-  const tabs = createStudyBrowserTabs(StudyInstanceUIDs, studyDisplayList, displaySets);
+  const allTabs = createStudyBrowserTabs(StudyInstanceUIDs, studyDisplayList, displaySets);
+  // 2026-12-04 功能说明：支持通过 customization 'studyBrowser.hideRecentTab' 屏蔽“最近”tab
+  // （当前已在 extension-default 的 studyBrowserCustomization 中全局注册为 true，基础查看器
+  // 与 tmtv 均生效）。若注册值为 false/未注册则恢复“当前/最近/全部”三 tab；recent tab 的
+  // 构建逻辑（createStudyBrowserTabs）保留，是屏蔽不是删除。
+  const hideRecentTab =
+    customizationService.getCustomization('studyBrowser.hideRecentTab') === true;
+  const tabs = hideRecentTab ? allTabs.filter(tab => tab.name !== 'recent') : allTabs;
   const getHistoricalStudyInteraction = customizationService.getCustomization(
     'studyBrowser.getHistoricalStudyInteraction'
   ) as GetHistoricalStudyInteraction | undefined;
@@ -475,14 +487,42 @@ function PanelStudyBrowser({
 
   const activeDisplaySetInstanceUIDs = viewports.get(activeViewportId)?.displaySetInstanceUIDs;
 
+  // 2026-12-04 功能说明：屏蔽视图切换按钮（列表/缩略图），通过 customization
+  // 'studyBrowser.hideViewPresets'（extension-default 已全局注册 true，基础查看器与 tmtv 均生效）。
+  const hideViewPresets =
+    customizationService.getCustomization('studyBrowser.hideViewPresets') === true;
+
+  // 2026-12-04 功能说明：隐藏缩略图面板头部的 settings 滑条图标，并在其原位置直接渲染
+  // “全部”检查下拉框（StudyBrowserViewOptions）。通过 mode 作用域 customization
+  // 'studyBrowser.hideSettingsIcon' 控制（仅基础查看器在 longitudinal 注册，tmtv 未注册、
+  // settings 图标及点击展开下拉的原有行为保持不变）。图标渲染实现保留，移除注册即可恢复。
+  const hideSettingsIcon =
+    customizationService.getCustomization('studyBrowser.hideSettingsIcon') === true;
+
+  // 2026-12-04 功能说明：settings 图标隐藏时，头部原位置渲染的“全部”检查下拉框。
+  // 复用 StudyBrowser 下方下拉行的同一组件与数据（tabs / activeTabName），
+  // 切换 tab 与原行为一致（setActiveTabName）。
+  const headerViewOptionsDropdown = hideSettingsIcon ? (
+    <div className="flex w-[130px] items-center">
+      <StudyBrowserViewOptions
+        tabs={tabs}
+        onSelectTab={tabName => setActiveTabName(tabName)}
+        activeTabName={activeTabName}
+      />
+    </div>
+  ) : null;
+
   return (
     <>
       <>
         <PanelStudyBrowserHeader
           viewPresets={viewPresets}
           updateViewPresetValue={updateViewPresetValue}
+          showViewPresets={!hideViewPresets}
           actionIcons={actionIcons}
           updateActionIconValue={updateActionIconValue}
+          showActionIcons={!hideSettingsIcon}
+          viewOptionsDropdown={headerViewOptionsDropdown}
         />
         <Separator
           orientation="horizontal"

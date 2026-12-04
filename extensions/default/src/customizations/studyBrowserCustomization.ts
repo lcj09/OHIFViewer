@@ -41,6 +41,16 @@ export default {
     },
   ],
   'studyBrowser.studyMode': 'all',
+  // 2026-12-04 功能说明：全局屏蔽缩略图面板检查过滤下拉中的“最近”tab（基础查看器与 tmtv
+  // 共用此面板，均生效）。recent tab 的构建逻辑（createStudyBrowserTabs）保留未删除，
+  // 需要恢复时移除本条默认注册即可。
+  'studyBrowser.hideRecentTab': true,
+  // 2026-12-04 功能说明：全局屏蔽序列面板排序控件（“序列编号”下拉+方向按钮，见
+  // StudyBrowserSort；排序 useEffect 照常执行，序列顺序不变）与视图切换按钮
+  // （列表/缩略图，见 PanelStudyBrowserHeader）。基础查看器与 tmtv 共用此面板，均生效；
+  // 控件实现保留，移除以下注册即可恢复。
+  'studyBrowser.hideSort': true,
+  'studyBrowser.hideViewPresets': true,
   'studyBrowser.thumbnailDoubleClickCallback': {
     callbacks: [
       ({ activeViewportId, servicesManager, commandsManager, isHangingProtocolLayout }) =>

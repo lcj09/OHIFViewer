@@ -14,7 +14,6 @@ export type SidePanelWithServicesProps = {
   isExpanded: boolean;
   collapsedWidth?: number;
   expandedInsideBorderSize?: number;
-  collapsedInsideBorderSize?: number;
   collapsedOutsideBorderSize?: number;
   // [2026-09-04 新增] 屏蔽面板顶部 tab 切换按钮（仅隐藏渲染，不删除功能）
   hideTabs?: boolean;
@@ -30,7 +29,8 @@ const SidePanelWithServices = ({
   onClose,
   ...props
 }: SidePanelWithServicesProps) => {
-  const { panelService, toolbarService, viewportGridService } = servicesManager.services;
+  const { panelService, toolbarService, viewportGridService, customizationService } =
+    servicesManager.services;
 
   // Tracks whether this SidePanel has been opened at least once since this SidePanel was inserted into the DOM.
   // Thus going to the Study List page and back to the viewer resets this flag for a SidePanel.
@@ -38,6 +38,24 @@ const SidePanelWithServices = ({
   const [activeTabIndex, setActiveTabIndex] = useState(activeTabIndexProp ?? 0);
   const [closedManually, setClosedManually] = useState(false);
   const [tabs, setTabs] = useState(tabsProp ?? panelService.getPanels(side));
+
+  // 2026-12-04 功能说明：左侧面板标题定制（Mode 作用域，基础查看器在 longitudinal 的
+  // onModeEnter 注册，切换模式自动清除）。'sidePanel.leftPanelTitle' 覆盖首个面板标题
+  // （"检查"→"缩略图"），'sidePanel.leftPanelTitleAlignLeft' 控制标题左对齐；
+  // tmtv 未注册这两项，标题与居中样式保持原样。空值检查：tabs 为空或未注册定制时
+  // 直接使用原始 tabs，不做覆盖。
+  const leftPanelTitle =
+    side === 'left'
+      ? customizationService.getCustomization('sidePanel.leftPanelTitle')
+      : undefined;
+  const leftPanelTitleAlignLeft =
+    side === 'left' &&
+    customizationService.getCustomization('sidePanel.leftPanelTitleAlignLeft') === true;
+
+  const displayTabs =
+    leftPanelTitle && tabs.length
+      ? tabs.map((tab, index) => (index === 0 ? { ...tab, label: leftPanelTitle } : tab))
+      : tabs;
 
   const handleActiveTabIndexChange = useCallback(
     ({ activeTabIndex }) => {
@@ -111,7 +129,8 @@ const SidePanelWithServices = ({
     <SidePanel
       {...props}
       side={side}
-      tabs={tabs}
+      tabs={displayTabs}
+      oneTabLabelAlign={leftPanelTitleAlignLeft ? 'left' : 'center'}
       activeTabIndex={activeTabIndex}
       isExpanded={sidePanelExpanded}
       onOpen={handleOpen}

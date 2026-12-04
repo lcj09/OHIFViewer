@@ -379,6 +379,16 @@ function modeFactory({ modeConfiguration }) {
 
       customizationService.setCustomizations({
         'studyBrowser.getHistoricalStudyInteraction': { $set: getHistoricalStudyInteraction },
+        // 2026-12-04 功能说明：TMTV 左侧面板标题“检查”改为“缩略图”并左对齐（Mode 作用域，
+        // 与基础查看器 longitudinal 的注册保持一致；实现见 SidePanelWithServices / SidePanel，
+        // 切换模式自动清除）。
+        'sidePanel.leftPanelTitle': '缩略图',
+        'sidePanel.leftPanelTitleAlignLeft': { $set: true },
+        // 2026-12-04 功能说明：TMTV 缩略图面板头部 settings 滑条图标隐藏，其位置直接渲染
+        // “全部”检查下拉框（StudyBrowserViewOptions，无需点击图标即可切换检查），与基础
+        // 查看器行为保持一致。实现见 PanelStudyBrowser / PanelStudyBrowserHeader，原图标渲染
+        // 实现保留，移除本注册即可恢复。
+        'studyBrowser.hideSettingsIcon': { $set: true },
         // 2026-11-26 功能说明：TMTV 仅在 MIP 工具组显示方向字母，避免与阅片视口的四角信息重叠。
         'viewportOverlay.orientationMarkersToolGroup': 'mipToolGroup',
         'panelSegmentation.tableMode': {

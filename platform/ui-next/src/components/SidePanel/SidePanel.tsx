@@ -30,6 +30,9 @@ type SidePanelProps = {
   tabs: any;
   // [2026-09-04 新增] 屏蔽面板顶部 tab 切换按钮（仅隐藏渲染，保留折叠/展开功能）
   hideTabs?: boolean;
+  // 2026-12-04 功能说明：单面板（tabs.length===1）标题对齐方式，默认居中保持原行为；
+  // 基础查看器通过 'sidePanel.leftPanelTitleAlignLeft' 定制传 'left' 实现标题左对齐。
+  oneTabLabelAlign?: 'center' | 'left';
 };
 
 type StyleMap = {
@@ -198,6 +201,7 @@ const SidePanel = ({
   collapsedInsideBorderSize = 8,
   collapsedOutsideBorderSize = 4,
   hideTabs = false,
+  oneTabLabelAlign = 'center',
 }: SidePanelProps) => {
   const [panelOpen, setPanelOpen] = useState(isExpanded);
   const [activeTabIndex, setActiveTabIndex] = useState(activeTabIndexProp ?? 0);
@@ -434,7 +438,10 @@ const SidePanel = ({
     return (
       <div
         className={classnames(
-          'text-primary flex grow cursor-pointer select-none justify-center self-center text-[13px]'
+          // 2026-12-04 功能说明：单面板标题默认居中（原行为）；oneTabLabelAlign === 'left'
+          // 时左对齐（基础查看器标题“缩略图”放左边用），其他面板不受影响。
+          'text-primary flex grow cursor-pointer select-none self-center text-[13px]',
+          oneTabLabelAlign === 'left' ? 'justify-start pl-2' : 'justify-center'
         )}
         data-cy={`${tabs[0].name}-btn`}
         onClick={() => updatePanelOpen(!panelOpen)}

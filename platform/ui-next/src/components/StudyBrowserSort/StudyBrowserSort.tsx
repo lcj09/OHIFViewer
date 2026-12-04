@@ -50,6 +50,15 @@ export function StudyBrowserSort({ servicesManager }: withAppTypes) {
     };
   }, [displaySetService, selectedSort, sortDirection]);
 
+  // 2026-12-04 功能说明：屏蔽排序控件 UI（customization 'studyBrowser.hideSort'，extension-default
+  // 的 studyBrowserCustomization 已全局注册为 true，基础查看器与 tmtv 均生效）。
+  // 此 return 必须位于所有 hooks（含上述 useEffect 排序）之后：屏蔽 UI 的同时排序逻辑照常
+  // 执行，序列仍按“序列编号”升序排列，避免顺序变化引入新问题；移除该注册即可恢复控件。
+  const hideSortUI = customizationService.getCustomization('studyBrowser.hideSort') === true;
+  if (hideSortUI) {
+    return null;
+  }
+
   return (
     <div className="flex w-[50%] items-center gap-1">
       <DropdownMenu>
@@ -86,7 +95,8 @@ export function StudyBrowserSort({ servicesManager }: withAppTypes) {
             )}
           </button>
         </TooltipTrigger>
-        <TooltipContent>Sort direction</TooltipContent>
+        {/* 2026-12-04 功能说明：排序方向按钮提示由英文硬编码改为中文“排序方向”。 */}
+        <TooltipContent>排序方向</TooltipContent>
       </Tooltip>
     </div>
   );

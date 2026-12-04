@@ -34,7 +34,9 @@ const ThumbnailList = ({
         {thumbnailItems.length > 0 && (
           <div
             id="ohif-thumbnail-list"
-            className="bg-background grid grid-cols-[repeat(auto-fit,_minmax(0,135px))] place-items-start gap-[4px]"
+            // 2026-12-04 功能说明：缩略图改为单行单列布局（一行一个序列，小图在左、描述在右，
+            // 见 Thumbnail.renderThumbnailPreset）。列表预设（thumbnailNoImage）的 275px 列宽保持不变。
+            className="bg-background grid grid-cols-1 gap-[4px]"
           >
             {thumbnailItems.map(item => {
               const { displaySetInstanceUID, componentType, numInstances, ...rest } = item;

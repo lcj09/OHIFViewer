@@ -74,7 +74,17 @@ export const modeInstance = {
         'layoutSelector.advancedPresetGenerator': () => [],
         // 2026-12-04 功能说明：基础查看器隐藏头部返回按钮（Mode 作用域，切换模式自动清除；
         // tmtv 未设置该项，返回按钮不受影响）。
+        // 注：“最近”tab 已在 extension-default 的 studyBrowserCustomization 中全局屏蔽，
+        // 此处无需再设置 studyBrowser.hideRecentTab。
         'viewerHeader.hideReturnButton': { $set: true },
+        // 2026-12-04 功能说明：基础查看器左侧面板标题“检查”改为“缩略图”并左对齐（Mode 作用域，
+        // 切换模式自动清除；tmtv 未设置，标题“检查”与居中样式均不受影响）。
+        'sidePanel.leftPanelTitle': '缩略图',
+        'sidePanel.leftPanelTitleAlignLeft': { $set: true },
+        // 2026-12-04 功能说明：基础查看器缩略图面板头部 settings 滑条图标隐藏，其位置直接
+        // 渲染“全部”检查下拉框（StudyBrowserViewOptions，无需点击图标即可切换检查）。
+        // Mode 作用域，tmtv 未设置：tmtv 的 settings 图标及点击展开下拉的原有行为保持不变。
+        'studyBrowser.hideSettingsIcon': { $set: true },
         // 2026-12-03 功能说明：基础查看器视口叠加层上移，消除四角信息上方的空行
         // （默认 .overlay-top 有 2.15rem 顶部留白），与 tmtv 的处理一致。
         'viewportOverlay.topOffset': '0',
