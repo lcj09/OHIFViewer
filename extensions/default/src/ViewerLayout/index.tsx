@@ -322,6 +322,12 @@ function TopBarActions({
   const { show } = useModal();
   const currentLanguage = i18n.language || 'en-US';
 
+  // 2026-12-04 功能说明：customization 'viewerHeader.hidePatientInfo'（extension-default
+  // 的 studyBrowserCustomization 已全局注册为 true）屏蔽顶部导航栏“患者信息”按钮，
+  // 基础查看器与 tmtv 均生效；移除注册即可恢复按钮。
+  const hidePatientInfo =
+    customizationService.getCustomization('viewerHeader.hidePatientInfo') === true;
+
   const handleLanguageChange = (langValue: string) => {
     i18n.changeLanguage(langValue);
     window.location.reload();
@@ -355,7 +361,8 @@ function TopBarActions({
       </div>
 
       {/* 患者信息 */}
-      {appConfig.showPatientInfo !== PatientInfoVisibility.DISABLED && (
+      {/* 2026-12-04 功能说明：hidePatientInfo=true 时屏蔽“患者信息”按钮（见上方注释）。 */}
+      {appConfig.showPatientInfo !== PatientInfoVisibility.DISABLED && !hidePatientInfo && (
         <HeaderPatientInfo
           servicesManager={servicesManager}
           appConfig={appConfig}

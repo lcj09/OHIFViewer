@@ -51,6 +51,10 @@ export default {
   // 控件实现保留，移除以下注册即可恢复。
   'studyBrowser.hideSort': true,
   'studyBrowser.hideViewPresets': true,
+  // 2026-12-04 功能说明：全局屏蔽顶部导航栏右侧的“患者信息”按钮（HeaderPatientInfo，
+  // 基础查看器与 tmtv 共用 ViewerLayout，均生效）。按钮及其展开的患者明细实现保留未删除，
+  // 移除本条注册即可恢复。
+  'viewerHeader.hidePatientInfo': true,
   'studyBrowser.thumbnailDoubleClickCallback': {
     callbacks: [
       ({ activeViewportId, servicesManager, commandsManager, isHangingProtocolLayout }) =>
