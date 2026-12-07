@@ -178,15 +178,17 @@ export const modeInstance = {
     toolbarSections: {
       ...basicModeInstance.toolbarSections,
       // 2026-12-02 功能说明：在基础查看器的主工具栏屏蔽图像捕获入口，保留功能实现。
-      // 2026-12-03 功能说明：MoreTools 下拉改为平铺——重置视图/顺时针旋转/水平翻转/
-      // 图像切片同步/参考线/堆栈/灰度反转/探针 8 个按钮直接显示在主工具栏，移除下拉入口本身。
+      // 2026-12-03 功能说明：MoreTools 下拉改为平铺——图像切片同步/参考线/堆栈/灰度反转/
+      // 探针等按钮直接显示在主工具栏，移除下拉入口本身。
+      // 2026-12-07 功能说明：重置视图/顺时针旋转/水平翻转三个按钮移到工具栏最前
+      // （测量按钮之前）；仅调整 primary 顺序，tmtv 模式的工具栏不受影响。
       primary: [
-        ...basicModeInstance.toolbarSections.primary.filter(
-          toolId => toolId !== 'Capture' && toolId !== 'MoreTools'
-        ),
         'Reset',
         'rotate-right',
         'flipHorizontal',
+        ...basicModeInstance.toolbarSections.primary.filter(
+          toolId => toolId !== 'Capture' && toolId !== 'MoreTools'
+        ),
         'ImageSliceSync',
         'ReferenceLines',
         'StackScroll',
