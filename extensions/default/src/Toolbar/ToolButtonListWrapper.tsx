@@ -1,11 +1,13 @@
 import React from 'react';
 import {
-  ToolButtonList,
-  ToolButton,
-  ToolButtonListDefault,
-  ToolButtonListDropDown,
-  ToolButtonListItem,
-  ToolButtonListDivider,
+  Popover,
+  PopoverTrigger,
+  PopoverContent,
+  Button,
+  Icons,
+  Tooltip,
+  TooltipTrigger,
+  TooltipContent,
 } from '@ohif/ui-next';
 import { useToolbar } from '@ohif/core/src';
 
@@ -16,10 +18,12 @@ interface ToolButtonListWrapperProps {
 }
 
 /**
- * Wraps the ToolButtonList component to handle the OHIF toolbar button structure
- * @param props - Component props
- * @returns Component
- * // test
+ * 2026-12-07 功能说明：测量下拉按钮改为与 TMTV 覆盖层菜单（OverlayMenu）一致的样式——
+ * 触发按钮：图标（当前激活工具的图标，高亮态 bg-highlight）+ 下方"测量"文字；
+ * 弹出列表：Popover 内 h-8 行式按钮，激活项前显示 ✓（text-highlight），未激活 text-gray-400。
+ * 基础查看器与 TMTV 的 MeasurementTools 分区均走本组件（ohif.toolButtonList），同时生效。
+ * 原拆分按钮（ToolButtonListDefault/Divider/DropDown 下拉）实现见 git 历史，
+ * 需要恢复时还原本文件即可。选中工具的交互逻辑（onInteraction/onToolbar）保持不变。
  */
 export default function ToolButtonListWrapper({ buttonSection, id }: ToolButtonListWrapperProps) {
   const { onInteraction, toolbarButtons } = useToolbar({
@@ -30,48 +34,73 @@ export default function ToolButtonListWrapper({ buttonSection, id }: ToolButtonL
     return null;
   }
 
-  const primary =
-    toolbarButtons.find(button => button.componentProps.isActive)?.componentProps ||
-    toolbarButtons[0].componentProps;
-
+  // 激活的测量工具作为触发按钮图标；无激活工具时取第一个工具图标、不高亮。
+  const activeComponentProps =
+    toolbarButtons.find(button => button.componentProps.isActive)?.componentProps;
+  const primary = activeComponentProps || toolbarButtons[0].componentProps;
   const items = toolbarButtons.map(button => button.componentProps);
 
   return (
-    <ToolButtonList>
-      <ToolButtonListDefault>
-        <div
-          data-cy={`${id}-split-button-primary`}
-          data-tool={primary.id}
-          data-active={primary.isActive}
+    <div data-cy={id}>
+      <Popover>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <PopoverTrigger asChild>
+              <div className="flex h-[56px] flex-col items-center justify-between gap-0 py-1">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className={`inline-flex h-10 w-10 items-center justify-center rounded-lg ${
+                    activeComponentProps
+                      ? 'bg-highlight text-background hover:!bg-highlight/80'
+                      : 'bg-transparent text-foreground/80 hover:bg-background hover:text-highlight'
+                  }`}
+                  aria-label="测量"
+                >
+                  <Icons.ByName name={primary.icon} className="h-7 w-7" />
+                </Button>
+                <span className="text-[12px] leading-tight text-white whitespace-nowrap">测量</span>
+              </div>
+            </PopoverTrigger>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">
+            <div>测量</div>
+          </TooltipContent>
+        </Tooltip>
+        <PopoverContent
+          className="w-48 rounded-lg border-none p-1 shadow-lg"
+          align="center"
+          sideOffset={8}
+          onPointerDown={e => e.stopPropagation()}
+          onMouseDown={e => e.stopPropagation()}
+          onClick={e => e.stopPropagation()}
         >
-          <ToolButton
-            {...primary}
-            onInteraction={({ itemId }) =>
-              onInteraction?.({ id, itemId, commands: primary.commands })
-            }
-            className={primary.className}
-          />
-        </div>
-      </ToolButtonListDefault>
-      <ToolButtonListDivider className={primary.isActive ? 'opacity-0' : 'opacity-100'} />
-      <div data-cy={`${id}-split-button-secondary`}>
-        <ToolButtonListDropDown>
-          {items.map(item => {
-            return (
-              <ToolButtonListItem
-                key={item.id}
-                {...item}
-                data-cy={item.id}
-                data-tool={item.id}
-                data-active={item.isActive}
-                onSelect={() => onInteraction?.({ id, itemId: item.id, commands: item.commands })}
-              >
-                <span className="pl-1">{item.label || item.tooltip || item.id}</span>
-              </ToolButtonListItem>
-            );
-          })}
-        </ToolButtonListDropDown>
-      </div>
-    </ToolButtonList>
+          <div className="flex flex-col gap-0.5">
+            {items.map(item => {
+              const itemLabel = item.label || item.tooltip || item.id;
+
+              return (
+                <Button
+                  key={item.id}
+                  variant="ghost"
+                  className={`flex h-8 w-full items-center justify-start px-2 py-1 text-sm hover:bg-primary-dark ${
+                    item.isActive ? 'text-highlight' : 'text-gray-400'
+                  }`}
+                  onClick={() =>
+                    onInteraction?.({ id, itemId: item.id, commands: item.commands })
+                  }
+                  onPointerDown={e => e.stopPropagation()}
+                >
+                  <span className="mr-2 inline-block w-4 text-center">
+                    {item.isActive ? '✓' : ''}
+                  </span>
+                  {itemLabel}
+                </Button>
+              );
+            })}
+          </div>
+        </PopoverContent>
+      </Popover>
+    </div>
   );
 }

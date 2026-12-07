@@ -18,6 +18,8 @@ function initDefaultToolGroup(extensionManager, toolGroupService, commandsManage
   const { toolNames, Enums } = utilityModule.exports;
 
   const tools = {
+    // 2026-12-07 功能说明：曾按需求将默认激活工具改为 Length，后按用户要求恢复
+    // WindowLevel（调窗）为默认（Length 回到 passive）。
     active: [
       {
         toolName: toolNames.WindowLevel,
