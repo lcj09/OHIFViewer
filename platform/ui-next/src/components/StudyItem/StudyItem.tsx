@@ -9,6 +9,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '../Tooltip';
 const StudyItem = ({
   date,
   description,
+  // 2026-12-07 功能说明：检查号（AccessionNumber）由检查列表数据层传入；
+  // 检查行第一行显示 检查日期+检查号，第二行保持显示检查描述。
+  accession,
   numInstances,
   modalities,
   isActive,
@@ -24,6 +27,8 @@ const StudyItem = ({
   StudyMenuItems,
   StudyInstanceUID,
 }: withAppTypes) => {
+  // 2026-12-07 功能说明：第一行拼接 检查日期+检查号；第二行显示检查描述。
+  const dateAccession = accession ? `${date} ${accession}` : date;
   return (
     <Accordion
       type="single"
@@ -35,18 +40,21 @@ const StudyItem = ({
       defaultValue={isActive ? 'study-item' : undefined}
     >
       <AccordionItem value="study-item">
-        <AccordionTrigger className={classnames('hover:bg-accent bg-popover group w-full rounded')}>
+        {/* 2026-12-07 功能说明：隐藏检查行右侧的折叠箭头图标（[&>svg]:hidden 屏蔽
+            AccordionTrigger 自带的 ChevronDownIcon，保留不删；展开/收起交互不受影响，
+            移除该 class 即可恢复箭头显示）。 */}
+        <AccordionTrigger className={classnames('hover:bg-accent bg-popover group w-full rounded', '[&>svg]:hidden')}>
           <div className="flex h-[40px] w-full flex-row overflow-hidden">
             <div className="flex w-full flex-row items-center justify-between">
               <div className="flex min-w-0 flex-col items-start text-[13px]">
                 <Tooltip>
-                  <TooltipContent>{date}</TooltipContent>
+                  <TooltipContent>{dateAccession}</TooltipContent>
                   <TooltipTrigger
                     className="w-full"
                     asChild
                   >
                     <div className="text-foreground h-[18px] w-full max-w-[160px] overflow-hidden truncate whitespace-nowrap text-left">
-                      {date}
+                      {dateAccession}
                     </div>
                   </TooltipTrigger>
                 </Tooltip>
@@ -99,6 +107,7 @@ const StudyItem = ({
 StudyItem.propTypes = {
   date: PropTypes.string.isRequired,
   description: PropTypes.string,
+  accession: PropTypes.string,
   modalities: PropTypes.string.isRequired,
   numInstances: PropTypes.number.isRequired,
   isActive: PropTypes.bool,

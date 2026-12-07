@@ -172,6 +172,9 @@ function PanelStudyBrowser({
         return {
           studyInstanceUid: qidoStudy.StudyInstanceUID,
           date: formatDate(qidoStudy.StudyDate) || '',
+          // 2026-12-07 功能说明：检查行新增检查号（AccessionNumber），
+          // 与检查日期合并显示在检查行第一行。
+          accession: qidoStudy.AccessionNumber || '',
           description: qidoStudy.StudyDescription,
           modalities: qidoStudy.ModalitiesInStudy,
           numInstances: Number(qidoStudy.NumInstances),
