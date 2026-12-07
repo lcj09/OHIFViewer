@@ -971,6 +971,29 @@ const toolbarButtons = [
       },
     },
   },
+  // ============================================================================
+  // [2026-12-07 新增] 图像信息按钮（DICOM 标签浏览器）
+  // 背景: 缩略图上的"图像信息"三点图标已全局屏蔽（studyBrowser.hideThumbnailMenu，
+  //   见 PanelStudyBrowser/ThumbnailMenuItems），此按钮成为唯一入口。
+  // 命令: openDICOMTagViewer（extension-default commandsModule）——不传
+  //   displaySetInstanceUID 时默认打开"活动视口"图像的 DICOM 标签浏览器。
+  // 图标: dicom-tag-browser（ui-next Icons.tsx，与基础查看器 TagBrowser 按钮同图标）。
+  // ============================================================================
+  {
+    id: 'TagBrowser', // [2026-12-07] 按钮唯一标识 - 用于在index.ts中注册到primary section
+
+    uiType: 'ohif.toolButton', // OHIF标准工具按钮类型
+
+    props: {
+      icon: 'dicom-tag-browser', // DICOM标签浏览器图标
+
+      label: '图像信息', // [2026-12-07] 按钮显示文本（中文）
+
+      tooltip: '图像信息', // 鼠标悬停提示文本
+
+      commands: 'openDICOMTagViewer', // 打开活动视口图像的DICOM标签浏览器
+    },
+  },
 ];
 
 export default toolbarButtons;

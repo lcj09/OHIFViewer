@@ -303,6 +303,7 @@ function modeFactory({ modeConfiguration }) {
       //
       toolbarService.updateSection(toolbarService.sections.primary, [
         'ResetTMTV', // [2026-05-08 新增] 完全重置按钮 (最前面)
+        'TagBrowser', // [2026-12-07 新增] 图像信息按钮（替代被屏蔽的缩略图三点图标，打开活动视口DICOM标签浏览器；放在重置按钮后面）
         'Rotate90', // [2026-08-17 新增] 顺时针旋转90°
         'FlipHorizontal', // [2026-08-18 修改] 水平翻转（原系统的Flip Horizontal功能，替代180°旋转）
         'Save', // 保存下拉菜单（图像/序列）

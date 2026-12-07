@@ -73,7 +73,8 @@ const DicomTagBrowser = ({
       /* Map to display representation */
       const dateStr = `${SeriesDate}:${SeriesTime}`.split('.')[0];
       const date = moment(dateStr, 'YYYYMMDD:HHmmss');
-      const displayDate = date.format('ddd, MMM Do YYYY');
+      // 2026-12-07 功能说明：序列下拉列表日期改为中文样式（原 'ddd, MMM Do YYYY' 英文格式）
+      const displayDate = date.format('YYYY年M月D日');
 
       return {
         value: displaySetInstanceUID,
@@ -137,7 +138,7 @@ const DicomTagBrowser = ({
         <div className="flex w-full flex-row items-start gap-6">
           <div className="flex w-1/3 flex-col">
             <span className="text-muted-foreground flex h-6 items-center pb-2 text-base">
-              Series
+              序列
             </span>
             <Select
               value={selectedDisplaySetInstanceUID}
@@ -146,7 +147,7 @@ const DicomTagBrowser = ({
               <SelectTrigger data-cy="dicom-tag-series-select-trigger">
                 <SelectValue data-cy="dicom-tag-series-select-value">
                   {displaySetList.find(ds => ds.value === selectedDisplaySetInstanceUID)?.label ||
-                    'Select Series'}
+                    '选择序列'}
                 </SelectValue>
               </SelectTrigger>
               <SelectContent>
@@ -166,8 +167,9 @@ const DicomTagBrowser = ({
           </div>
           {shouldShowInstanceList && (
             <div className="mx-auto mt-0.5 flex w-1/4 flex-col">
+              {/* 2026-12-07 功能说明：实例选择标签中文化 */}
               <span className="text-muted-foreground flex h-6 items-center pb-2 text-base">
-                Instance Number ({instanceNumber} of {activeDisplaySet?.images?.length})
+                实例编号（第 {instanceNumber} 张 / 共 {activeDisplaySet?.images?.length} 张）
               </span>
               <Slider
                 value={[instanceNumber]}
@@ -182,8 +184,9 @@ const DicomTagBrowser = ({
             </div>
           )}
           <div className="ml-auto mr-1 flex w-1/3 flex-col">
+            {/* 2026-12-07 功能说明：搜索框标签/占位符中文化 */}
             <span className="text-muted-foreground flex h-6 items-center pb-2 text-base">
-              Search metadata
+              搜索元数据
             </span>
             <InputFilter
               className="text-muted-foreground"
@@ -191,7 +194,7 @@ const DicomTagBrowser = ({
             >
               <InputFilter.SearchIcon />
               <InputFilter.Input
-                placeholder="Search metadata"
+                placeholder="搜索元数据"
                 className="pl-9 pr-9"
               />
               <InputFilter.ClearButton className="text-primary mr-0.5 p-0.5" />

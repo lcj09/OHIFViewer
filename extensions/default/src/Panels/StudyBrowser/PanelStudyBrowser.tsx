@@ -568,11 +568,20 @@ function PanelStudyBrowser({
         activeDisplaySetInstanceUIDs={activeDisplaySetInstanceUIDs}
         showSettings={actionIcons.find(icon => icon.id === 'settings')?.value}
         viewPresets={viewPresets}
-        ThumbnailMenuItems={MoreDropdownMenu({
-          commandsManager,
-          servicesManager,
-          menuItemsKey: 'studyBrowser.thumbnailMenuItems',
-        })}
+        ThumbnailMenuItems={
+          // 2026-12-07 功能说明：屏蔽缩略图行右下角的"图像信息"（三点菜单）图标
+          // （customization 'studyBrowser.hideThumbnailMenu'，studyBrowserCustomization 已全局注册）。
+          // 菜单实现（MoreDropdownMenu + openDICOMTagViewer）保留未删除，图像信息入口
+          // 改由工具栏"图像信息"按钮打开活动视口的 DICOM 标签浏览器；
+          // 移除该注册即可恢复缩略图上的图标。
+          customizationService.getCustomization('studyBrowser.hideThumbnailMenu') === true
+            ? () => null
+            : MoreDropdownMenu({
+                commandsManager,
+                servicesManager,
+                menuItemsKey: 'studyBrowser.thumbnailMenuItems',
+              })
+        }
         StudyMenuItems={MoreDropdownMenu({
           commandsManager,
           servicesManager,

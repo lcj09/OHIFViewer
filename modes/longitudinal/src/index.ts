@@ -157,6 +157,16 @@ export const modeInstance = {
             props: { ...button.props, icon: 'icon-invert-color', label: '反色' },
           };
         }
+        // 2026-12-07 功能说明：DICOM 标签浏览器按钮（原"标签浏览器"）标签改为"图像信息"——
+        // 缩略图上的"图像信息"图标已屏蔽（studyBrowser.hideThumbnailMenu），此按钮成为
+        // 唯一入口，点击打开活动视口图像的 DICOM 标签浏览器（openDICOMTagViewer 不传
+        // displaySetInstanceUID 时默认取活动视口的 displaySet）。
+        if (button.id === 'TagBrowser') {
+          return {
+            ...button,
+            props: { ...button.props, label: '图像信息', tooltip: '图像信息' },
+          };
+        }
         return button;
       }),
       // 2026-12-04 功能说明：删除按钮改为删除当前活动视口的全部测量（无需先选中测量标注）。
@@ -184,6 +194,9 @@ export const modeInstance = {
       // （测量按钮之前）；仅调整 primary 顺序，tmtv 模式的工具栏不受影响。
       primary: [
         'Reset',
+        // 2026-12-07 功能说明：图像信息按钮放在重置视图按钮后面（缩略图三点图标已屏蔽，
+        // 此为唯一入口；label 已在上方 map 中覆盖为"图像信息"）。
+        'TagBrowser',
         'rotate-right',
         'flipHorizontal',
         ...basicModeInstance.toolbarSections.primary.filter(
