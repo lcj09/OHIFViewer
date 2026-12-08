@@ -30,8 +30,11 @@ function initDefaultToolGroup(extensionManager, toolGroupService, commandsManage
         bindings: [{ mouseButton: Enums.MouseBindings.Auxiliary }],
       },
       {
+        // 2026-12-07 功能说明：zoomToCenter: true - 缩放以视口中心为基准（与 TMTV 一致）。
+        // 默认 false 时以鼠标位置为锚点，放大后再缩小会导致图像位置偏移甚至移出视口找不到。
         toolName: toolNames.Zoom,
         bindings: [{ mouseButton: Enums.MouseBindings.Secondary }, { numTouchPoints: 2 }],
+        configuration: { zoomToCenter: true },
       },
       {
         toolName: toolNames.StackScroll,
@@ -134,6 +137,7 @@ function initSRToolGroup(extensionManager, toolGroupService) {
         ],
       },
       {
+        // 2026-12-07 功能说明：zoomToCenter: true - 缩放以视口中心为基准（与 TMTV 一致）。
         toolName: toolNames.Zoom,
         bindings: [
           {
@@ -141,6 +145,7 @@ function initSRToolGroup(extensionManager, toolGroupService) {
           },
           { numTouchPoints: 2 },
         ],
+        configuration: { zoomToCenter: true },
       },
       {
         toolName: toolNames.StackScroll,
@@ -190,8 +195,10 @@ function initMPRToolGroup(extensionManager, toolGroupService, commandsManager) {
         bindings: [{ mouseButton: Enums.MouseBindings.Auxiliary }],
       },
       {
+        // 2026-12-07 功能说明：zoomToCenter: true - 缩放以视口中心为基准（与 TMTV 一致）。
         toolName: toolNames.Zoom,
         bindings: [{ mouseButton: Enums.MouseBindings.Secondary }, { numTouchPoints: 2 }],
+        configuration: { zoomToCenter: true },
       },
       {
         toolName: toolNames.StackScroll,
@@ -292,8 +299,10 @@ function initVolume3DToolGroup(extensionManager, toolGroupService) {
         bindings: [{ mouseButton: Enums.MouseBindings.Primary }],
       },
       {
+        // 2026-12-07 功能说明：zoomToCenter: true - 缩放以视口中心为基准（与 TMTV 一致）。
         toolName: toolNames.Zoom,
         bindings: [{ mouseButton: Enums.MouseBindings.Secondary }, { numTouchPoints: 2 }],
+        configuration: { zoomToCenter: true },
       },
       {
         toolName: toolNames.Pan,

@@ -6,6 +6,7 @@ import {
   InvestigationalUseDialog,
   Button,
   Icons,
+  IMedicalLogo,
   DropdownMenu,
   DropdownMenuTrigger,
   DropdownMenuContent,
@@ -199,13 +200,9 @@ function ViewerLayout({
       {/* 顶部患者信息导航栏 */}
       <div className="bg-topbar border-background flex h-[32px] items-center justify-between border-b px-4">
         <div className="flex items-center gap-6">
-          {/* 东华医为 Logo */}
-          <span
-            className="font-bold text-white"
-            style={{ fontSize: '18px' }}
-          >
-            东华医为
-          </span>
+          <div className="flex h-6 shrink-0 items-center px-1.5">
+            <IMedicalLogo />
+          </div>
           {/* 患者姓名 */}
           <span className="text-sm text-white">{patientInfo.PatientName || '-'}</span>
           {/* 性别/出生日期 */}

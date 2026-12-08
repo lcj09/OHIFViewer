@@ -13,6 +13,7 @@ import { IconPresentationProvider } from '@ohif/ui-next';
 import i18n from 'i18next';
 
 import NavBar from '../NavBar';
+import IMedicalLogo from './IMedicalLogo';
 
 // 语言切换选项（中文 / 英文）
 const LANGUAGE_OPTIONS = [
@@ -111,11 +112,10 @@ function Header({
               data-cy="return-to-work-list"
             >
               {isReturnEnabled && <Icons.ArrowLeft className="text-primary ml-1 h-7 w-7" />}
-              {/* 东华医为 Logo */}
               {showLogoText && (
-              <div className="ml-2 font-bold text-white" style={{ fontSize: '18px' }}>
-                东华医为
-              </div>
+                <div className="ml-2">
+                  <IMedicalLogo />
+                </div>
               )}
               {/* 暂时屏蔽东华医为Logo
               <div className="ml-1">

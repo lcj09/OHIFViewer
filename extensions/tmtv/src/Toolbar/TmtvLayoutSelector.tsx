@@ -4,7 +4,6 @@ import PropTypes from 'prop-types';
 import { CommandsManager } from '@ohif/core';
 import { LayoutSelector } from '@ohif/ui-next';
 import { useTranslation } from 'react-i18next';
-import { TMTV_COMPARE_PROTOCOL_ID } from '../services/TMTVComparisonService';
 
 /**
  * TMTV 模式专用布局选择器组件
@@ -16,7 +15,7 @@ function TmtvLayoutSelectorWithServices({ commandsManager, servicesManager, ...p
   const [activeProtocolId, setActiveProtocolId] = useState('');
   const [activeStageId, setActiveStageId] = useState('');
 
-  // 2026-08-31 功能说明：获取并订阅当前活动的 hanging protocol 信息，包含对比协议状态
+  // 2026-12-08 订阅当前挂片协议及阶段，用于高亮活动布局预设
   useEffect(() => {
     if (!servicesManager) {
       return;
@@ -50,23 +49,10 @@ function TmtvLayoutSelectorWithServices({ commandsManager, servicesManager, ...p
     };
   }, [servicesManager]);
 
-  // 2026-05-11 - TMTV专用布局预设
+  // 2026-12-08 - TMTV 工具栏布局菜单仅列出常规 PET/CT 和三维布局
   // 2x2布局（Axial/Sagittal/Coronal）：十字线不崩溃但不会画参考线
   // 2x3/2x4布局：十字线正常工作
   const tmtvPresets = [
-    // [2026-08-31 新增] 两次检查对比布局：Baseline 与 Follow-up 各自显示 CT/PT/Fusion/MIP
-    {
-      title: 'Compare',
-      icon: 'layout-advanced-3d-four-up',
-      commandOptions: {
-        protocolId: TMTV_COMPARE_PROTOCOL_ID,
-        stageId: 'tmtv-comparison-2x4',
-      },
-      disabled: false,
-      isPreset: true,
-      isActive:
-        activeProtocolId === TMTV_COMPARE_PROTOCOL_ID && activeStageId === 'tmtv-comparison-2x4',
-    },
     {
       title: '3x4',
       icon: 'layout-common-2x3',

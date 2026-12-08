@@ -17,10 +17,11 @@ function DataSourceSelector() {
     <div style={{ width: '100%', height: '100%' }}>
       <div className="flex h-screen w-screen items-center justify-center">
         <div className="bg-popover mx-auto space-y-2 rounded-lg py-8 px-8 drop-shadow-md">
+          {/* 2026-12-07 功能说明：logo 文件已改名为 pacs.svg，同步更新引用 */}
           <img
             className="mx-auto block h-14"
-            src="./ohif-logo.svg"
-            alt="OHIF"
+            src="./pacs.svg"
+            alt="PACS"
           />
           <div className="space-y-2 pt-4 text-center">
             {dsConfigs
