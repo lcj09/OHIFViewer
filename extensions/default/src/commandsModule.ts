@@ -1101,11 +1101,32 @@ const commandsModule = ({
       const defaultDisplaySetInstanceUID =
         displaySetInstanceUID || displaySetInstanceUIDs[0] || displaySets[0]?.displaySetInstanceUID;
 
+      // 2026-12-09 功能说明：读取活动视口当前帧号，打开图像信息时直接定位到当前加载的图像
+      // （仅未显式指定 displaySetInstanceUID 且能取到合法帧号时生效，非堆栈视口取不到则回退第 1 张）
+      let initialInstanceNumber;
+      if (!displaySetInstanceUID) {
+        try {
+          const { cornerstoneViewportService } = servicesManager.services;
+          const csViewport = cornerstoneViewportService?.getCornerstoneViewport?.(activeViewportId);
+          const imageIdIndex = csViewport?.getCurrentImageIdIndex?.();
+          if (typeof imageIdIndex === 'number' && imageIdIndex >= 0) {
+            initialInstanceNumber = imageIdIndex + 1;
+          }
+        } catch (error) {
+          console.warn(
+            '[openDICOMTagViewer] 获取活动视口当前帧号失败，回退第 1 张：',
+            error,
+            `activeViewportId=${activeViewportId}`
+          );
+        }
+      }
+
       UIModalService.show({
         content: DicomTagBrowser,
         contentProps: {
           displaySets,
           displaySetInstanceUID: defaultDisplaySetInstanceUID,
+          initialInstanceNumber,
         },
         title: 'DICOM Tag Browser',
         containerClassName: 'max-w-3xl',

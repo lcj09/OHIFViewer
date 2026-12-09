@@ -184,7 +184,7 @@ describe('comparison viewport reset', () => {
   it('restores each PET volume using its own SUV metadata and retains MIP thickness', () => {
     resetComparisonViewports(manager, metadata);
     expect(viewports.get('baselinePTAxial').setProperties).toHaveBeenCalledWith(
-      expect.objectContaining({ voiRange: { lower: 0, upper: 5 }, invert: false }),
+      expect.objectContaining({ voiRange: { lower: 0, upper: 6 }, invert: false }),
       'baseline-PT'
     );
     expect(viewports.get('followupPTAxial').setProperties).toHaveBeenCalledWith(
@@ -192,7 +192,7 @@ describe('comparison viewport reset', () => {
       'followup-PT'
     );
     expect(viewports.get('baselineMIPSagittal').setProperties).toHaveBeenCalledWith(
-      expect.objectContaining({ slabThickness: 500, voiRange: { lower: 0, upper: 5 } }),
+      expect.objectContaining({ slabThickness: 500, voiRange: { lower: 0, upper: 6 } }),
       'baseline-PT'
     );
   });
@@ -211,7 +211,7 @@ describe('comparison viewport reset', () => {
     );
     expect(fusion.setProperties).toHaveBeenCalledWith(
       expect.objectContaining({
-        voiRange: { lower: 0, upper: 5 },
+        voiRange: { lower: 0, upper: 6 },
         colormap: expect.objectContaining({ name: 'red_hot' }),
         invert: false,
       }),
@@ -339,6 +339,10 @@ describe('comparison viewport reset', () => {
     expect(viewports.get('followupPTAxial').setProperties).toHaveBeenLastCalledWith(
       { voiRange: { lower: 0, upper: 4 } },
       'followup-PT'
+    );
+    expect(viewports.get('baselineMIPSagittal').setProperties).toHaveBeenLastCalledWith(
+      { voiRange: { lower: 0, upper: 6 } },
+      'baseline-PT'
     );
     comparison.reset();
     document.dispatchEvent(new Event('keydown'));

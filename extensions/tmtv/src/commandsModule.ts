@@ -1,6 +1,6 @@
 import OHIF from '@ohif/core';
 import * as cs from '@cornerstonejs/core';
-import { utilities as csUtils, BaseVolumeViewport } from '@cornerstonejs/core';
+import { BaseVolumeViewport } from '@cornerstonejs/core';
 import * as csTools from '@cornerstonejs/tools';
 import html2canvas from 'html2canvas'; // [2026-10-19 新增] 用于截图保存当前视口布局到本地
 import { classes } from '@ohif/core';
@@ -18,6 +18,7 @@ import { utils } from '@ohif/core';
 import tmtvCrosshairService from './services/TMTVCrosshairService';
 import crosshairDisplayService from './services/CrosshairDisplayService';
 import resetComparisonViewports from './utils/resetComparisonViewports';
+import { DEFAULT_PET_SUV_VOI_RANGE } from './utils/defaultPetVoiRange';
 import resetTMTVCamera from './utils/resetTMTVCamera';
 import {
   clearTMTVMeasurements,
@@ -118,7 +119,7 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
   // 功能：根据PT DisplaySet的元数据判断SUV是否可用，返回对应的VOI范围
   //
   // 返回值：
-  //   - SUV可用时：{ windowWidth: 6, windowCenter: 3 }
+  //   - SUV可用时：实际显示范围 { lower: 0, upper: 6 }
   //     对应SUV值范围 0~6（TMTV PET默认对比显示范围）
   //   - SUV不可用时：null（由调用方决定回退策略）
   //
@@ -132,6 +133,7 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
   //   本函数用于重置时恢复初始值
   //
   // ============================================================================
+  /** 2026-12-08 功能说明：单检查重置直接恢复 SUV 端点，避免再次套用窗宽的 LINEAR 修正。 */
   function _getPTVOIRange() {
     const { displaySetMatchDetails } = hangingProtocolService.getMatchDetails();
     const ptDisplaySetMatch = displaySetMatchDetails.get('ptDisplaySet');
@@ -140,18 +142,9 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
     const ptDisplaySet = displaySetService.getDisplaySetByUID(
       ptDisplaySetMatch.displaySetInstanceUID
     );
-    if (!ptDisplaySet) return null;
-
-    const { imageId } = ptDisplaySet.images[0];
-    const imageIdScalingFactor = metadataProvider.get('scalingModule', imageId);
-    const isSUVAvailable = imageIdScalingFactor && imageIdScalingFactor.suvbw;
-
-    if (isSUVAvailable) {
-      // 2026-09-15 功能说明：与index.ts中getPTVOIRange初始加载值保持一致
-      // （WW=6, WC=3 → SUV 0~6）。
-      return { windowWidth: 6, windowCenter: 3 };
-    }
-    return null;
+    const imageId = ptDisplaySet?.images?.[0]?.imageId;
+    const suvbw = imageId && metadataProvider.get('scalingModule', imageId)?.suvbw;
+    return Number.isFinite(suvbw) && suvbw > 0 ? { ...DEFAULT_PET_SUV_VOI_RANGE } : null;
   }
 
   // ============================================================================
@@ -1365,12 +1358,8 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
         // 2026-09-01 功能说明：重置必须回到加载初始视野，不能恢复操作前的旧缩放。
         resetTMTVCamera(viewport);
         if (ptVOI) {
-          const { lower, upper } = csUtils.windowLevel.toLowHighRange(
-            ptVOI.windowWidth,
-            ptVOI.windowCenter
-          );
           viewport.setProperties({
-            voiRange: { lower, upper },
+            voiRange: ptVOI,
             invert: true,
           });
         } else {
@@ -1387,12 +1376,8 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
           slabThickness: 500,
         });
         if (ptVOI) {
-          const { lower, upper } = csUtils.windowLevel.toLowHighRange(
-            ptVOI.windowWidth,
-            ptVOI.windowCenter
-          );
           viewport.setProperties({
-            voiRange: { lower, upper },
+            voiRange: ptVOI,
             invert: true,
           });
         } else {
@@ -1409,13 +1394,9 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
         if (ptVOI) {
           const ptVolumeId = _getPTVolumeId(viewport);
           if (ptVolumeId) {
-            const { lower, upper } = csUtils.windowLevel.toLowHighRange(
-              ptVOI.windowWidth,
-              ptVOI.windowCenter
-            );
             viewport.setProperties(
               {
-                voiRange: { lower, upper },
+                voiRange: ptVOI,
                 colormap: {
                   // 2026-09-16 功能说明：重置 Fusion 视口时恢复 red_hot，保持医生对比确认后的默认观感。
                   name: 'red_hot',

@@ -39,13 +39,21 @@ const { nameMap } = DicomMetaDictionary;
 const DicomTagBrowser = ({
   displaySets,
   displaySetInstanceUID,
+  initialInstanceNumber,
 }: {
   displaySets: Types.DisplaySet[];
   displaySetInstanceUID: string;
+  initialInstanceNumber?: number;
 }) => {
   const [selectedDisplaySetInstanceUID, setSelectedDisplaySetInstanceUID] =
     useState(displaySetInstanceUID);
-  const [instanceNumber, setInstanceNumber] = useState(1);
+  // 2026-12-09 功能说明：初始帧号取打开时活动视口当前帧（由 openDICOMTagViewer 传入），
+  // 打开图像信息即定位到当前加载的图像；无有效值时回退为第 1 张
+  const [instanceNumber, setInstanceNumber] = useState(
+    Number.isFinite(initialInstanceNumber) && initialInstanceNumber >= 1
+      ? initialInstanceNumber
+      : 1
+  );
   const [shouldShowInstanceList, setShouldShowInstanceList] = useState(false);
   const [filterValue, setFilterValue] = useState('');
 
@@ -87,7 +95,12 @@ const DicomTagBrowser = ({
   const getMetadata = useCallback(
     isImageStack => {
       if (isImageStack) {
-        return activeDisplaySet.images[instanceNumber - 1];
+        // 2026-12-09 功能说明：帧号边界保护，初始帧号可能超出该序列总张数
+        const clampedIndex = Math.min(
+          Math.max(instanceNumber, 1),
+          activeDisplaySet.images.length
+        );
+        return activeDisplaySet.images[clampedIndex - 1];
       }
       return activeDisplaySet.instance || activeDisplaySet;
     },
@@ -168,7 +181,9 @@ const DicomTagBrowser = ({
           {shouldShowInstanceList && (
             <div className="mx-auto mt-0.5 flex w-1/4 flex-col">
               {/* 2026-12-07 功能说明：实例选择标签中文化 */}
-              <span className="text-muted-foreground flex h-6 items-center pb-2 text-base">
+              {/* 2026-12-09 功能说明：h-6 改为 min-h-6，面板较窄时标签换行后可自动撑高，
+                  避免第二行文字被下方滑块盖住看不见 */}
+              <span className="text-muted-foreground flex min-h-6 items-center pb-2 text-base">
                 实例编号（第 {instanceNumber} 张 / 共 {activeDisplaySet?.images?.length} 张）
               </span>
               <Slider

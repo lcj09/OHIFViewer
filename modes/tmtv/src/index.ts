@@ -1,4 +1,5 @@
 import { classes, DicomMetadataStore } from '@ohif/core';
+import { utilities as csUtils } from '@cornerstonejs/core';
 import toolbarButtons from './toolbarButtons';
 import { id } from './id.js';
 import initToolGroups, { toolGroupIds } from './initToolGroups.js';
@@ -27,6 +28,7 @@ import {
 import installTMTVSegmentationRenderGuard from '../../../extensions/tmtv/src/utils/installTMTVSegmentationRenderGuard';
 import installDeferredMIPSagittal from '../../../extensions/tmtv/src/utils/installDeferredMIPSagittal';
 import installStreamingSliceScroll from '../../../extensions/tmtv/src/utils/installStreamingSliceScroll';
+import { DEFAULT_PET_SUV_VOI_RANGE } from '../../../extensions/tmtv/src/utils/defaultPetVoiRange';
 
 const { MetadataProvider } = classes;
 
@@ -515,27 +517,13 @@ function modeFactory({ modeConfiguration }) {
         'getPTVOIRange',
         'get PT VOI based on corrected or not',
         props => {
-          const ptDisplaySet = props.find(imageSet => imageSet.Modality === 'PT');
+          const imageId = props.find(imageSet => imageSet.Modality === 'PT')?.images?.[0]?.imageId;
+          const suvbw = imageId && MetadataProvider.get('scalingModule', imageId)?.suvbw;
+          if (!Number.isFinite(suvbw) || suvbw <= 0) return;
 
-          if (!ptDisplaySet) {
-            return;
-          }
-
-          const { imageId } = ptDisplaySet.images[0];
-          const imageIdScalingFactor = MetadataProvider.get('scalingModule', imageId);
-
-          const isSUVAvailable = imageIdScalingFactor && imageIdScalingFactor.suvbw;
-
-          if (isSUVAvailable) {
-            // 2026-09-16 功能说明：TMTV 默认 PET 显示范围固定为 SUV 0~6，
-            // 让 red_hot 热点更接近常见工作站的红色观感，同时避免 0~5 过早饱和。
-            return {
-              windowWidth: 6,
-              windowCenter: 3,
-            };
-          }
-
-          return;
+          // 2026-12-08 功能说明：按 Cornerstone LINEAR 规则反算窗宽窗位，保持实际 SUV 端点为 0 和 6。
+          const { lower, upper } = DEFAULT_PET_SUV_VOI_RANGE;
+          return csUtils.windowLevel.toWindowLevel(lower, upper);
         }
       );
     },

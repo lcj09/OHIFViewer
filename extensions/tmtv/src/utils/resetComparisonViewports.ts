@@ -3,6 +3,7 @@ import comparison, { VIEWPORT_IDS_BY_SIDE } from '../services/TMTVComparisonServ
 import crosshairs from '../services/TMTVCrosshairService';
 import initialState from '../services/TMTVComparisonInitialState';
 import resetTMTVCamera from './resetTMTVCamera';
+import { DEFAULT_PET_SUV_VOI_RANGE } from './defaultPetVoiRange';
 
 const isValidRange = range =>
   range &&
@@ -10,15 +11,16 @@ const isValidRange = range =>
   Number.isFinite(range.upper) &&
   range.upper > range.lower;
 
-/** 2026-08-31 功能说明：从当前 Volume 获取初始窗位，不依赖单检查 ptDisplaySet，也不触发新图像加载。 */
-function getInitialRange(volume, metadataProvider) {
+/** 2026-12-08 功能说明：SUV 图层恢复统一端点，其余图层优先恢复首次记录的窗位。 */
+function getInitialRange(volume, metadataProvider, capturedRange) {
   const imageIds = volume.imageIds || [];
   const firstImageId = imageIds[0];
   const imageId = imageIds[Math.floor(imageIds.length / 2)];
-  const scaling = firstImageId && metadataProvider.get('scalingModule', firstImageId);
-  if (volume.metadata?.Modality === 'PT' && scaling?.suvbw) {
-    return utilities.windowLevel.toLowHighRange(6, 3);
+  const suvbw = firstImageId && metadataProvider.get('scalingModule', firstImageId)?.suvbw;
+  if (volume.metadata?.Modality === 'PT' && Number.isFinite(suvbw) && suvbw > 0) {
+    return { ...DEFAULT_PET_SUV_VOI_RANGE };
   }
+  if (capturedRange) return capturedRange;
 
   const voi =
     (imageId && metadataProvider.get('voiLutModule', imageId)) || volume.metadata?.voiLut?.[0];
@@ -52,7 +54,7 @@ function resetViewport(viewport, modality, metadataProvider) {
     const volume = volumeId && cache.getVolume(volumeId);
     const volumeModality = volume?.metadata?.Modality;
     if (volumeModality !== 'CT' && volumeModality !== 'PT') continue;
-    const voiRange = initial?.ranges[volumeId] || getInitialRange(volume, metadataProvider);
+    const voiRange = getInitialRange(volume, metadataProvider, initial?.ranges[volumeId]);
     const isFusionPT = modality === 'Fusion' && volumeModality === 'PT';
     const properties: any = {
       // setProperties 先 invert 再 colormap；先清零标志，再重建标准色表。
