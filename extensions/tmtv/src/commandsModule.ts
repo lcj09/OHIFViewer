@@ -18,7 +18,8 @@ import { utils } from '@ohif/core';
 import tmtvCrosshairService from './services/TMTVCrosshairService';
 import crosshairDisplayService from './services/CrosshairDisplayService';
 import resetComparisonViewports from './utils/resetComparisonViewports';
-import { DEFAULT_PET_SUV_VOI_RANGE } from './utils/defaultPetVoiRange';
+import { getDefaultPetSuvVoiRange } from './utils/defaultPetVoiRange';
+import getDefaultFusionColormap from './utils/getDefaultFusionColormap';
 import resetTMTVCamera from './utils/resetTMTVCamera';
 import {
   clearTMTVMeasurements,
@@ -119,8 +120,7 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
   // 功能：根据PT DisplaySet的元数据判断SUV是否可用，返回对应的VOI范围
   //
   // 返回值：
-  //   - SUV可用时：实际显示范围 { lower: 0, upper: 6 }
-  //     对应SUV值范围 0~6（TMTV PET默认对比显示范围）
+  //   - SUV可用时：恢复该 PET 序列的 Head 或 Body 显示范围
   //   - SUV不可用时：null（由调用方决定回退策略）
   //
   // 数据来源：
@@ -144,7 +144,7 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
     );
     const imageId = ptDisplaySet?.images?.[0]?.imageId;
     const suvbw = imageId && metadataProvider.get('scalingModule', imageId)?.suvbw;
-    return Number.isFinite(suvbw) && suvbw > 0 ? { ...DEFAULT_PET_SUV_VOI_RANGE } : null;
+    return getDefaultPetSuvVoiRange(ptDisplaySet, suvbw) ?? null;
   }
 
   // ============================================================================
@@ -1320,7 +1320,7 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
     // │               │                  │ + 恢复SUV VOI + invert               │
     // ├───────────────┼──────────────────┼──────────────────────────────────────┤
     // │ Fusion视口    │ fusionToolGroup  │ resetProperties + resetCamera        │
-    // │               │                  │ + 恢复PT VOI + 恢复red_hot映射       │
+    // │               │                  │ + 恢复PT VOI + 恢复序列默认色表       │
     // ├───────────────┼──────────────────┼──────────────────────────────────────┤
     // │ 其他视口      │ (其他)           │ resetProperties + resetCamera        │
     // │               │                  │ （默认行为）                         │
@@ -1332,7 +1332,7 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
     //
     // Fusion视口的特殊处理：
     //   Fusion视口同时加载CT和PT两个volume，resetProperties会重置所有volume的属性。
-    //   因此需要在resetProperties之后，单独恢复PT volume的VOI和red_hot色彩映射。
+    //   因此需要在resetProperties之后，单独恢复PT volume的VOI和序列默认色表。
     //   通过_getPTVolumeId()获取PT volume的volumeId，然后使用
     //   viewport.setProperties(properties, volumeId)单独设置PT的属性。
     //
@@ -1386,30 +1386,22 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
         viewport.render();
         // ── Fusion视口重置 ──
         // 先调用resetProperties重置CT和PT的所有属性
-        // 然后单独恢复PT volume的VOI和hot_iron色彩映射
+        // 然后单独恢复PT volume的VOI和序列默认色表
         // 注意：setProperties必须指定volumeId，否则会影响CT volume
       } else if (toolGroupId === 'fusionToolGroup') {
         viewport.resetProperties?.();
         resetTMTVCamera(viewport);
-        if (ptVOI) {
-          const ptVolumeId = _getPTVolumeId(viewport);
-          if (ptVolumeId) {
-            viewport.setProperties(
-              {
-                voiRange: ptVOI,
-                colormap: {
-                  // 2026-09-16 功能说明：重置 Fusion 视口时恢复 red_hot，保持医生对比确认后的默认观感。
-                  name: 'red_hot',
-                  opacity: [
-                    { value: 0, opacity: 0 },
-                    { value: 0.05, opacity: 0.88 },
-                    { value: 1, opacity: 0.95 },
-                  ],
-                },
-              },
-              ptVolumeId
-            );
-          }
+        const ptVolumeId = _getPTVolumeId(viewport);
+        if (ptVolumeId) {
+          const imageId = cs.cache.getVolume(ptVolumeId)?.imageIds?.[0];
+          const instance = imageId ? metadataProvider.get('instance', imageId) : undefined;
+          viewport.setProperties(
+            {
+              ...(ptVOI && { voiRange: ptVOI }),
+              colormap: getDefaultFusionColormap(instance),
+            },
+            ptVolumeId
+          );
         }
         viewport.render();
         // ── 其他视口（CT等）──

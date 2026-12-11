@@ -113,20 +113,16 @@ const ptCompareDisplaySetOptions = {
   voiInverted: true,
 };
 
-const fusionComparePTDisplaySetOptions = {
+const getFusionComparePTDisplaySetOptions = (petSelector: string) => ({
   colormap: {
-    // 2026-09-16 功能说明：对比模式 Fusion 默认使用 red_hot，与实际医生偏好的对比截图保持一致。
-    name: 'red_hot',
-    opacity: [
-      { value: 0, opacity: 0 },
-      { value: 0.05, opacity: 0.88 },
-      { value: 1, opacity: 0.95 },
-    ],
+    custom: 'getTMTVFusionColormap',
+    petSelector,
   },
   voi: {
     custom: 'getPTVOIRange',
+    petSelector,
   },
-};
+});
 
 // [2026-08-28 功能] MIP 视口 displaySet 选项，复用 PT 数据做最大密度投影（参照原 mipSAGITTAL）
 const mipCompareDisplaySetOptions = {
@@ -172,7 +168,10 @@ const baselineFusionCompare = createCompareVolumeViewport({
   modality: 'Fusion',
   displaySets: [
     { id: 'baselineCTDisplaySet' },
-    { id: 'baselinePTDisplaySet', options: fusionComparePTDisplaySetOptions },
+    {
+      id: 'baselinePTDisplaySet',
+      options: getFusionComparePTDisplaySetOptions('baselinePTDisplaySet'),
+    },
   ],
 });
 
@@ -182,7 +181,10 @@ const followupFusionCompare = createCompareVolumeViewport({
   modality: 'Fusion',
   displaySets: [
     { id: 'followupCTDisplaySet' },
-    { id: 'followupPTDisplaySet', options: fusionComparePTDisplaySetOptions },
+    {
+      id: 'followupPTDisplaySet',
+      options: getFusionComparePTDisplaySetOptions('followupPTDisplaySet'),
+    },
   ],
 });
 

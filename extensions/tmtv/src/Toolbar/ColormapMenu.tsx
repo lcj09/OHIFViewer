@@ -17,6 +17,7 @@ import {
   TooltipContent,
 } from '@ohif/ui-next';
 import { cache, BaseVolumeViewport } from '@cornerstonejs/core';
+import { HOT_METAL_STYLE_NAME } from '../utils/getDefaultFusionColormap';
 
 // 可用的 colormap 列表及其 CSS 渐变预览
 const COLORMAPS = [
@@ -36,6 +37,12 @@ const COLORMAPS = [
     name: 'hot_iron',
     label: 'Hot Iron',
     gradient: 'linear-gradient(to right, #000, #800, #f00, #ff0, #fff)',
+  },
+  {
+    name: HOT_METAL_STYLE_NAME,
+    label: 'HotMetal Style',
+    gradient:
+      'linear-gradient(to right, #000 0%, #570505 18%, #cc1203 42%, #ff5c05 65%, #ffc206 83%, #fff052 94%, #fffce8 100%)',
   },
   {
     name: 'aw_red_hot',
@@ -86,21 +93,21 @@ const COLORMAPS = [
 
 function ColormapMenu({ commandsManager, servicesManager, ...props }) {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [currentColormap, setCurrentColormap] = useState('red_hot');
+  const [currentColormap, setCurrentColormap] = useState<string | null>(null);
 
   const { cornerstoneViewportService, viewportGridService } = servicesManager.services;
 
-  // 获取当前选中视口的 colormap
-  const getCurrentColormap = useCallback(() => {
+  /** 2026-12-10 功能说明：读取活动 PET 图层实际应用的色表，未就绪时清空菜单高亮。 */
+  const readCurrentColormap = useCallback(() => {
     try {
       const { activeViewportId } = viewportGridService.getState();
-      if (!activeViewportId) return 'red_hot';
+      if (!activeViewportId) return null;
 
       const viewport = cornerstoneViewportService.getCornerstoneViewport(activeViewportId);
-      if (!viewport || !(viewport instanceof BaseVolumeViewport)) return 'red_hot';
+      if (!(viewport instanceof BaseVolumeViewport)) return null;
 
       const volumeIds = viewport.getAllVolumeIds();
-      if (!volumeIds?.length) return 'red_hot';
+      if (!volumeIds?.length) return null;
 
       // 查找 PT volume
       for (const volId of volumeIds) {
@@ -109,21 +116,24 @@ function ColormapMenu({ commandsManager, servicesManager, ...props }) {
           const properties = viewport.getProperties?.(volId);
           const colormapName = properties?.colormap?.name;
           if (colormapName) {
-            setCurrentColormap(colormapName);
             return colormapName;
           }
         }
       }
-      return 'red_hot';
-    } catch (e) {
-      return 'red_hot';
+      return null;
+    } catch {
+      return null;
     }
   }, [cornerstoneViewportService, viewportGridService]);
 
+  const refreshCurrentColormap = useCallback(() => {
+    setCurrentColormap(readCurrentColormap());
+  }, [readCurrentColormap]);
+
   // 初始化时获取当前 colormap
   useEffect(() => {
-    getCurrentColormap();
-  }, [getCurrentColormap]);
+    refreshCurrentColormap();
+  }, [refreshCurrentColormap]);
 
   // 2026-08-31 功能说明：对比模式切换 active viewport 后刷新当前伪彩色状态，避免菜单状态停留在上一侧。
   useEffect(() => {
@@ -132,7 +142,7 @@ function ColormapMenu({ commandsManager, servicesManager, ...props }) {
       return;
     }
 
-    const subscription = viewportGridService.subscribe(eventName, getCurrentColormap);
+    const subscription = viewportGridService.subscribe(eventName, refreshCurrentColormap);
     return () => {
       try {
         subscription?.unsubscribe?.();
@@ -140,9 +150,9 @@ function ColormapMenu({ commandsManager, servicesManager, ...props }) {
         // ignore cleanup errors
       }
     };
-  }, [getCurrentColormap, viewportGridService]);
+  }, [refreshCurrentColormap, viewportGridService]);
 
-  // 切换 colormap
+  /** 2026-12-09 功能说明：切换 HotMetal 风格时保留同一透明度，便于对照 PET 色表。 */
   const handleSelectColormap = colormapName => {
     setIsMenuOpen(false);
 
@@ -171,16 +181,20 @@ function ColormapMenu({ commandsManager, servicesManager, ...props }) {
         return;
       }
 
-      // 设置 PT volume 的 colormap
+      const previousColormap = viewport.getProperties(ptVolumeId)?.colormap?.name;
+      const keepOpacity =
+        colormapName === HOT_METAL_STYLE_NAME || previousColormap === HOT_METAL_STYLE_NAME;
       viewport.setProperties(
         {
           colormap: {
             name: colormapName,
-            opacity: [
-              { value: 0, opacity: 0 },
-              { value: 0.05, opacity: 0.88 },
-              { value: 1, opacity: 0.95 },
-            ],
+            ...(!keepOpacity && {
+              opacity: [
+                { value: 0, opacity: 0 },
+                { value: 0.05, opacity: 0.88 },
+                { value: 1, opacity: 0.95 },
+              ],
+            }),
           },
         },
         ptVolumeId
@@ -200,7 +214,10 @@ function ColormapMenu({ commandsManager, servicesManager, ...props }) {
     >
       <Popover
         open={isMenuOpen}
-        onOpenChange={setIsMenuOpen}
+        onOpenChange={open => {
+          if (open) refreshCurrentColormap();
+          setIsMenuOpen(open);
+        }}
       >
         <Tooltip>
           <TooltipTrigger asChild>

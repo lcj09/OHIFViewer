@@ -7,6 +7,7 @@ import { utilities as csUtilities } from '@cornerstonejs/core';
 import { Enums as CSExtensionEnums } from '@ohif/extension-cornerstone';
 
 import measurementServiceMappingsFactory from './utils/measurementServiceMappings/measurementServiceMappingsFactory';
+import { HOT_METAL_STYLE_NAME } from './utils/getDefaultFusionColormap';
 
 const { CORNERSTONE_3D_TOOLS_SOURCE_NAME, CORNERSTONE_3D_TOOLS_SOURCE_VERSION } = CSExtensionEnums;
 const { registerColormap } = csUtilities.colormap;
@@ -23,6 +24,17 @@ const AW_RED_HOT_COLORMAP = {
   description: 'AW Red Hot',
 };
 
+// 2026-12-10 功能说明：提高 HotMetal 风格的金黄色饱和度，保留红橙中段和近白端点。
+const HOT_METAL_STYLE_COLORMAP = {
+  ColorSpace: 'RGB',
+  Name: HOT_METAL_STYLE_NAME,
+  RGBPoints: [
+    0, 0, 0, 0, 0.18, 0.34, 0.02, 0.02, 0.42, 0.8, 0.07, 0.01, 0.65, 1, 0.36, 0.02, 0.83, 1,
+    0.76, 0.025, 0.94, 1, 0.94, 0.32, 1, 1, 0.99, 0.91,
+  ],
+  description: 'HotMetal Style',
+};
+
 function registerTMTVColormaps() {
   if (hasRegisteredTMTVColormaps) {
     return;
@@ -30,9 +42,10 @@ function registerTMTVColormaps() {
 
   try {
     registerColormap(AW_RED_HOT_COLORMAP);
+    registerColormap(HOT_METAL_STYLE_COLORMAP);
     hasRegisteredTMTVColormaps = true;
   } catch (error) {
-    console.warn('TMTV: register aw_red_hot colormap failed', error);
+    console.warn('TMTV: register colormaps failed', error);
   }
 }
 

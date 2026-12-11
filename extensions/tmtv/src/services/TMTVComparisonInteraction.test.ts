@@ -199,6 +199,23 @@ describe('TMTV comparison interactions', () => {
     expect(viewports.get('followupCTAxial').setProperties).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps a PET startup range on its own side and continues to synchronize later user changes', () => {
+    comparison.setComparisonStudySyncEnabled(true);
+    comparison.setInitialPetVoiPending('baselineFusionAxial', true);
+    const baseline = viewports.get('baselineFusionAxial');
+    const followup = viewports.get('followupPTAxial');
+    emitVoi(baseline, 'baseline-PT', { lower: 0, upper: 10 });
+    expect(followup.setProperties).not.toHaveBeenCalled();
+
+    comparison.setInitialPetVoiPending('baselineFusionAxial', false);
+    emitVoi(baseline, 'baseline-PT', { lower: 0, upper: 8 });
+    expect(followup.setProperties).toHaveBeenCalledWith(
+      { voiRange: { lower: 0, upper: 8 } },
+      'followup-PT',
+      false
+    );
+  });
+
   it('rebinds rebuilt viewports when volumes become ready and releases old element listeners', () => {
     comparison.setComparisonStudySyncEnabled(true);
     const oldViewport = viewports.get('baselineCTAxial');

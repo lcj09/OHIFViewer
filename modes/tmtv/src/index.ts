@@ -28,7 +28,9 @@ import {
 import installTMTVSegmentationRenderGuard from '../../../extensions/tmtv/src/utils/installTMTVSegmentationRenderGuard';
 import installDeferredMIPSagittal from '../../../extensions/tmtv/src/utils/installDeferredMIPSagittal';
 import installStreamingSliceScroll from '../../../extensions/tmtv/src/utils/installStreamingSliceScroll';
-import { DEFAULT_PET_SUV_VOI_RANGE } from '../../../extensions/tmtv/src/utils/defaultPetVoiRange';
+import { getDefaultPetSuvVoiRange } from '../../../extensions/tmtv/src/utils/defaultPetVoiRange';
+import getDefaultFusionColormap from '../../../extensions/tmtv/src/utils/getDefaultFusionColormap';
+import installPetDisplayDefaultsOnLoad from '../../../extensions/tmtv/src/utils/installPetDisplayDefaultsOnLoad';
 
 const { MetadataProvider } = classes;
 
@@ -167,6 +169,9 @@ function modeFactory({ modeConfiguration }) {
           cornerstoneViewportService.EVENTS.VIEWPORT_VOLUMES_CHANGED,
           sliceScroll.cancel
         ).unsubscribe
+      );
+      unsubscriptions.push(
+        installPetDisplayDefaultsOnLoad({ cornerstoneViewportService, displaySetService }, MetadataProvider)
       );
       ensureMIPWheelBinding(toolGroupService, toolNames, Enums);
       // 2026-09-02 功能说明：工具栏切换后重新收口 MIP 滚轮，避免 Zoom/Pan/翻页覆盖旋转绑定。
@@ -507,23 +512,33 @@ function modeFactory({ modeConfiguration }) {
         ],
       });
 
-      // For the hanging protocol we need to decide on the window level
-      // based on whether the SUV is corrected or not, hence we can't hard
-      // code the window level in the hanging protocol but we add a custom
-      // attribute to the hanging protocol that will be used to get the
-      // window level based on the metadata
+      /** 2026-12-10 功能说明：替换 CT 时，用对应的 PET 匹配项计算融合色表和 SUV 窗值。 */
+      const getMatchedPET = (displaySets: unknown, petSelector?: string) => {
+        const petDisplaySet = Array.isArray(displaySets)
+          ? displaySets.find(displaySet => displaySet?.Modality === 'PT')
+          : undefined;
+        if (petDisplaySet || !petSelector) return petDisplaySet;
+
+        const match = hangingProtocolService.getMatchDetails().displaySetMatchDetails.get(petSelector);
+        return match && displaySetService.getDisplaySetByUID(match.displaySetInstanceUID);
+      };
+      hangingProtocolService.addCustomAttribute(
+        'getTMTVFusionColormap',
+        'Select the fusion palette for the matched PET series',
+        function (this: { petSelector?: string }, displaySets) {
+          return getDefaultFusionColormap(getMatchedPET(displaySets, this?.petSelector));
+        }
+      );
       hangingProtocolService.addCustomAttribute(
         //PT voi 范围自定义属性，窗宽窗位计算
         'getPTVOIRange',
         'get PT VOI based on corrected or not',
-        props => {
-          const imageId = props.find(imageSet => imageSet.Modality === 'PT')?.images?.[0]?.imageId;
+        function (this: { petSelector?: string }, displaySets) {
+          const series = getMatchedPET(displaySets, this?.petSelector);
+          const imageId = series?.images?.[0]?.imageId;
           const suvbw = imageId && MetadataProvider.get('scalingModule', imageId)?.suvbw;
-          if (!Number.isFinite(suvbw) || suvbw <= 0) return;
-
-          // 2026-12-08 功能说明：按 Cornerstone LINEAR 规则反算窗宽窗位，保持实际 SUV 端点为 0 和 6。
-          const { lower, upper } = DEFAULT_PET_SUV_VOI_RANGE;
-          return csUtils.windowLevel.toWindowLevel(lower, upper);
+          const range = getDefaultPetSuvVoiRange(series, suvbw);
+          if (range) return csUtils.windowLevel.toWindowLevel(range.lower, range.upper);
         }
       );
     },

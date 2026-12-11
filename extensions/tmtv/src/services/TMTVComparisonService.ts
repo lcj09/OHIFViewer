@@ -172,6 +172,13 @@ class TMTVComparisonService {
   >();
   private voiBindings = new Map<string, { element: HTMLElement; handler: EventListener }>();
   private applyingVoi = false;
+  private pendingInitialPetVoi = new Set<string>();
+
+  /** 2026-12-10 功能说明：图层绑定期间保留各检查的 PET 初始窗位，完成后恢复手动调窗同步。 */
+  public setInitialPetVoiPending(viewportId: string, pending: boolean): void {
+    if (pending) this.pendingInitialPetVoi.add(viewportId);
+    else this.pendingInitialPetVoi.delete(viewportId);
+  }
 
   /** 2026-08-31 功能说明：批量重置期间暂停跨检查调窗回传，异常时也恢复原状态。 */
   public withVOISyncPaused<T>(callback: () => T): T {
@@ -404,6 +411,7 @@ class TMTVComparisonService {
    * 2026-08-31 功能说明：释放订阅和服务引用，避免跨病例保留对比模式状态。
    */
   public reset() {
+    this.pendingInitialPetVoi.clear();
     this.mipResizeGuard?.dispose();
     this.mipResizeGuard = null;
     if (this.initialFitTimer) clearTimeout(this.initialFitTimer);
@@ -795,6 +803,7 @@ class TMTVComparisonService {
     if (!sourceSide || !volumeId) return;
     const modality = cache.getVolume(volumeId)?.metadata?.Modality;
     if (modality !== 'CT' && modality !== 'PT') return;
+    if (modality === 'PT' && this.pendingInitialPetVoi.has(sourceViewportId)) return;
     const viewportService = this.servicesManager?.services?.cornerstoneViewportService;
     const targetSide = sourceSide === 'baseline' ? 'followup' : 'baseline';
     // 2026-10-14 功能说明：同步不仅跨检查，还要覆盖同侧 CT/PT 与 Fusion 的对应 volume。

@@ -300,17 +300,10 @@ const fusionAXIAL: AppTypes.HangingProtocol.Viewport = {
     {
       id: 'ptDisplaySet', //上层：PT图像
       options: {
-        colormap: {
-          // 2026-09-16 功能说明：Fusion 默认使用 red_hot，保持医生对比确认后的默认观感。
-          name: 'red_hot',
-          opacity: [
-            { value: 0, opacity: 0 },
-            { value: 0.05, opacity: 0.88 },
-            { value: 1, opacity: 0.95 },
-          ],
-        },
+        colormap: { custom: 'getTMTVFusionColormap', petSelector: 'ptDisplaySet' },
         voi: {
           custom: 'getPTVOIRange', // ← 使用自定义SUV窗宽窗位
+          petSelector: 'ptDisplaySet',
         },
       },
     },
@@ -364,17 +357,10 @@ const fusionSAGITTAL = {
     {
       id: 'ptDisplaySet',
       options: {
-        colormap: {
-          // 2026-09-16 功能说明：Fusion 默认使用 red_hot，保持医生对比确认后的默认观感。
-          name: 'red_hot',
-          opacity: [
-            { value: 0, opacity: 0 },
-            { value: 0.05, opacity: 0.88 },
-            { value: 1, opacity: 0.95 },
-          ],
-        },
+        colormap: { custom: 'getTMTVFusionColormap', petSelector: 'ptDisplaySet' },
         voi: {
           custom: 'getPTVOIRange',
+          petSelector: 'ptDisplaySet',
         },
       },
     },
@@ -428,17 +414,10 @@ const fusionCORONAL = {
     {
       id: 'ptDisplaySet',
       options: {
-        colormap: {
-          // 2026-09-16 功能说明：Fusion 默认使用 red_hot，保持医生对比确认后的默认观感。
-          name: 'red_hot',
-          opacity: [
-            { value: 0, opacity: 0 },
-            { value: 0.05, opacity: 0.88 },
-            { value: 1, opacity: 0.95 },
-          ],
-        },
+        colormap: { custom: 'getTMTVFusionColormap', petSelector: 'ptDisplaySet' },
         voi: {
           custom: 'getPTVOIRange',
+          petSelector: 'ptDisplaySet',
         },
       },
     },

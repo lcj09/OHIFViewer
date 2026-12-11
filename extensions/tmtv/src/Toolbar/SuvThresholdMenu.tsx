@@ -1,31 +1,47 @@
-// [2026-07-08 新增] SUV阈值下拉菜单组件
-//
-// 功能：通过下拉菜单快速设置PET/Fusion视口的SUV窗位
-// 选项：体部 (SUV=6)、头部 (SUV=10)、自定义（弹框输入）
-// 点击后以所选SUV值为窗位(L)，窗宽(W = 2 × SUV值)，调整图像显示
+// 2026-12-09 功能说明：通过预设或自定义上限设置 PET 灰阶显示范围。
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import PropTypes from 'prop-types';
 import { Popover, PopoverTrigger, PopoverContent, Button, Icons } from '@ohif/ui-next';
-import { cache, BaseVolumeViewport, utilities as csUtils } from '@cornerstonejs/core';
+import { cache, BaseVolumeViewport, utilities } from '@cornerstonejs/core';
+import { DEFAULT_PET_SUV_VOI_RANGE, HEAD_SUV_UPPER } from '../utils/defaultPetVoiRange';
+import comparison from '../services/TMTVComparisonService';
 
-// SUV阈值预设列表（窗宽W = 2 × SUV值，显示范围从0开始）
-const SUV_PRESETS = [
-  { id: 'body', label: 'Body', suvValue: 6, windowWidth: 12 },
-  { id: 'head', label: 'Head', suvValue: 10, windowWidth: 20 },
+type SuvPreset = { id: string; label: string; upper: number };
+const RED_HOT = 'red_hot';
+const HEAD_RED_HOT = 'tmtv_head_red_hot';
+const SUV_PRESETS: SuvPreset[] = [
+  { id: 'body', label: 'Body', upper: DEFAULT_PET_SUV_VOI_RANGE.upper },
+  { id: 'head', label: 'Head', upper: HEAD_SUV_UPPER },
 ];
 
-// 应用SUV阈值到所有包含PT volume的视口（PET、Fusion、MIP）
-function applySuvThresholdToAll(
-  suvValue,
-  windowWidth,
-  cornerstoneViewportService,
-  viewportGridService,
-  toolGroupService
-) {
-  const { lower, upper } = csUtils.windowLevel.toLowHighRange(windowWidth, suvValue);
+/** 2026-12-09 功能说明：将旧 Head 色表中 SUV 0–10 对应的颜色映射到新窗值，保留橙红高值端。 */
+function getHeadRedHot() {
+  const { getColormap, registerColormap } = utilities.colormap;
+  if (getColormap(HEAD_RED_HOT)) return HEAD_RED_HOT;
 
-  // 获取所有相关的 toolGroup
+  const source = getColormap(RED_HOT);
+  const points: number[] | undefined = source?.RGBPoints;
+  // 旧 Head 的 W=20、L=10 经 LINEAR 换算后的显示上限为 19。
+  const cutoff = HEAD_SUV_UPPER / 19;
+  if (!points) return;
+  const index = points.findIndex((value, i) => i % 4 === 0 && value >= cutoff);
+  if (index < 4) return;
+
+  const rgbPoints = points.slice(0, index).map((value, i) => (i % 4 === 0 ? value / cutoff : value));
+  const fraction = (cutoff - points[index - 4]) / (points[index] - points[index - 4]);
+  const lastColor = points.slice(index + 1, index + 4).map((value, channel) => {
+    const previous = points[index - 3 + channel];
+    return previous + (value - previous) * fraction;
+  });
+  rgbPoints.push(1, ...lastColor);
+  registerColormap({ ...source, Name: HEAD_RED_HOT, name: HEAD_RED_HOT, RGBPoints: rgbPoints });
+  return HEAD_RED_HOT;
+}
+
+/** 2026-12-09 功能说明：将 0 和所选 SUV 上限直接用作各 PET 图层的灰阶端点。 */
+function applySuvThresholdToAll(preset: SuvPreset, cornerstoneViewportService, toolGroupService) {
+  const isHead = preset.id === 'head';
   const toolGroupNames = ['ctToolGroup', 'ptToolGroup', 'fusionToolGroup', 'mipToolGroup'];
 
   for (const toolGroupName of toolGroupNames) {
@@ -38,24 +54,27 @@ function applySuvThresholdToAll(
       for (const viewportId of viewportIds) {
         try {
           const viewport = cornerstoneViewportService.getCornerstoneViewport(viewportId);
-          if (!viewport || !(viewport instanceof BaseVolumeViewport)) continue;
+          if (!(viewport instanceof BaseVolumeViewport)) continue;
 
-          const volumeIds = viewport.getAllVolumeIds();
-          if (!volumeIds?.length) continue;
+          const ptVolumeId = getPTVolumeId(viewport);
+          if (!ptVolumeId) continue;
 
-          for (const volId of volumeIds) {
-            const vol = cache.getVolume(volId);
-            if (vol?.metadata?.Modality === 'PT') {
-              viewport.setProperties(
-                {
-                  voiRange: { lower, upper },
-                },
-                volId
-              );
-              viewport.render();
-              break;
+          if (toolGroupName === 'fusionToolGroup') {
+            const currentColormap = viewport.getProperties(ptVolumeId)?.colormap?.name;
+            let nextColormap: string | undefined;
+            if (isHead && currentColormap === RED_HOT) {
+              nextColormap = getHeadRedHot();
+            } else if (!isHead && currentColormap === HEAD_RED_HOT) {
+              nextColormap = RED_HOT;
+            }
+            if (nextColormap) {
+              // 只替换色表，保留融合图层当前的透明度曲线和强度阈值。
+              viewport.setProperties({ colormap: { name: nextColormap } }, ptVolumeId, true);
             }
           }
+
+          viewport.setProperties({ voiRange: { lower: 0, upper: preset.upper } }, ptVolumeId);
+          viewport.render();
         } catch (e) {
           // 忽略无效视口
         }
@@ -66,82 +85,60 @@ function applySuvThresholdToAll(
   }
 }
 
-// 获取当前视口的PT volume信息
-function getPTVolumeInfo(viewport) {
-  const volumeIds = viewport.getAllVolumeIds();
-  if (!volumeIds?.length) return null;
-
-  for (const volId of volumeIds) {
-    const vol = cache.getVolume(volId);
-    if (vol?.metadata?.Modality === 'PT') {
-      return { ptVolumeId: volId, volumeIds };
-    }
-  }
-  return null;
+/** 2026-12-09 功能说明：在融合视口中定位 PET 图层，避免将 SUV 范围应用到 CT。 */
+function getPTVolumeId(viewport: BaseVolumeViewport) {
+  return viewport
+    .getAllVolumeIds()
+    ?.find(volumeId => cache.getVolume(volumeId)?.metadata?.Modality === 'PT');
 }
 
 function SuvThresholdMenu({ commandsManager, servicesManager, ...props }) {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [currentPreset, setCurrentPreset] = useState(null);
+  const [currentPreset, setCurrentPreset] = useState<SuvPreset | null>(null);
   const [customSuvValue, setCustomSuvValue] = useState('');
   const [showCustomInput, setShowCustomInput] = useState(false);
-  const inputRef = useRef(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   const { cornerstoneViewportService, viewportGridService, toolGroupService } =
     servicesManager.services;
 
-  // 获取当前视口的窗位，判断是否匹配某个预设
-  const getCurrentPreset = useCallback(() => {
+  /** 2026-12-10 功能说明：从活动视口或同侧 PET 读取实际端点，让 CT 活动时也能显示首屏预设。 */
+  const refreshCurrentPreset = useCallback(() => {
+    let preset: SuvPreset | null = null;
     try {
-      const { activeViewportId } = viewportGridService.getState();
-      if (!activeViewportId) return null;
-
-      const viewport = cornerstoneViewportService.getCornerstoneViewport(activeViewportId);
-      if (!viewport || !(viewport instanceof BaseVolumeViewport)) return null;
-
-      const volumeIds = viewport.getAllVolumeIds();
-      if (!volumeIds?.length) return null;
-
-      for (const volId of volumeIds) {
-        const vol = cache.getVolume(volId);
-        if (vol?.metadata?.Modality === 'PT') {
-          const properties = viewport.getProperties?.(volId);
-          const voiRange = properties?.voiRange;
-          if (voiRange) {
-            const windowWidth = voiRange.upper - voiRange.lower;
-            const windowCenter = (voiRange.upper + voiRange.lower) / 2;
-            // 检查是否匹配某个预设（窗位和窗宽都匹配）
-            const matched = SUV_PRESETS.find(
-              p =>
-                Math.abs(windowCenter - p.suvValue) < 0.1 &&
-                Math.abs(windowWidth - p.windowWidth) < 0.5
-            );
-            if (matched) {
-              setCurrentPreset(matched);
-            } else if (Math.abs(windowWidth - 2 * windowCenter) < 0.5 && windowCenter > 0) {
-              // 匹配自定义模式（W ≈ 2 × L）
-              setCurrentPreset({
-                id: 'custom',
-                label: 'Custom',
-                suvValue: Math.round(windowCenter * 10) / 10,
-                windowWidth: Math.round(windowWidth * 10) / 10,
-              });
-            } else {
-              setCurrentPreset(null);
-            }
-            return matched;
-          }
+      const { activeViewportId, viewports } = viewportGridService.getState();
+      const side = comparison.getSideForViewportId(activeViewportId);
+      const otherIds = Array.from(viewports?.keys() ?? []).filter(
+        (id: string) => id !== activeViewportId && comparison.getSideForViewportId(id) === side
+      );
+      for (const id of [activeViewportId, ...otherIds]) {
+        const viewport = id && cornerstoneViewportService.getCornerstoneViewport(id);
+        if (!(viewport instanceof BaseVolumeViewport)) continue;
+        const ptVolumeId = getPTVolumeId(viewport);
+        const range = ptVolumeId && viewport.getProperties(ptVolumeId)?.voiRange;
+        if (!range) continue;
+        if (
+          Math.abs(range.lower) < 1e-6 &&
+          Number.isFinite(range.upper) &&
+          range.upper > 0
+        ) {
+          preset = SUV_PRESETS.find(({ upper }) => Math.abs(upper - range.upper) < 1e-6) ?? {
+            id: 'custom',
+            label: 'Custom',
+            upper: range.upper,
+          };
         }
+        break;
       }
-      return null;
-    } catch (e) {
-      return null;
+    } catch {
+      // 切换布局时活动视口可能已销毁。
     }
+    setCurrentPreset(preset);
   }, [cornerstoneViewportService, viewportGridService]);
 
   useEffect(() => {
-    getCurrentPreset();
-  }, [getCurrentPreset]);
+    refreshCurrentPreset();
+  }, [refreshCurrentPreset]);
 
   // 2026-08-31 功能说明：对比模式切换 active viewport 后刷新 SUV 阈值菜单状态。
   useEffect(() => {
@@ -150,7 +147,7 @@ function SuvThresholdMenu({ commandsManager, servicesManager, ...props }) {
       return;
     }
 
-    const subscription = viewportGridService.subscribe(eventName, getCurrentPreset);
+    const subscription = viewportGridService.subscribe(eventName, refreshCurrentPreset);
     return () => {
       try {
         subscription?.unsubscribe?.();
@@ -158,66 +155,41 @@ function SuvThresholdMenu({ commandsManager, servicesManager, ...props }) {
         // ignore cleanup errors
       }
     };
-  }, [getCurrentPreset, viewportGridService]);
+  }, [refreshCurrentPreset, viewportGridService]);
 
-  // 点击自定义时展开输入框
+  useEffect(() => {
+    if (showCustomInput) inputRef.current?.focus();
+  }, [showCustomInput]);
+
   const handleCustomClick = () => {
     setShowCustomInput(true);
     setCustomSuvValue('');
-    setTimeout(() => {
-      inputRef.current?.focus();
-    }, 50);
   };
 
-  // 确认自定义SUV值
+  /** 2026-12-09 功能说明：自定义数值直接作为灰阶上限，支持小数并拒绝非正的输入。 */
   const handleCustomConfirm = () => {
-    const suvValue = parseFloat(customSuvValue);
-    if (isNaN(suvValue) || suvValue <= 0) {
+    const upper = Number(customSuvValue);
+    if (!Number.isFinite(upper) || upper <= 0) {
       return;
     }
 
-    try {
-      const windowWidth = suvValue * 2;
-      applySuvThresholdToAll(
-        suvValue,
-        windowWidth,
-        cornerstoneViewportService,
-        viewportGridService,
-        toolGroupService
-      );
-      setCurrentPreset({ id: 'custom', label: 'Custom', suvValue, windowWidth });
-    } catch (e) {
-      console.warn('SuvThresholdMenu: 设置SUV阈值失败', e);
-    }
-
-    setShowCustomInput(false);
-    setIsMenuOpen(false);
+    handleSelectPreset({ id: 'custom', label: 'Custom', upper });
   };
 
-  // 选择预设SUV阈值
-  const handleSelectPreset = preset => {
+  /** 2026-12-09 功能说明：用同一入口应用预设与自定义范围。 */
+  const handleSelectPreset = (preset: SuvPreset) => {
     setShowCustomInput(false);
-
-    try {
-      applySuvThresholdToAll(
-        preset.suvValue,
-        preset.windowWidth,
-        cornerstoneViewportService,
-        viewportGridService,
-        toolGroupService
-      );
-      setCurrentPreset(preset);
-    } catch (e) {
-      console.warn('SuvThresholdMenu: 设置SUV阈值失败', e);
-    }
-
+    applySuvThresholdToAll(preset, cornerstoneViewportService, toolGroupService);
+    setCurrentPreset(preset);
     setIsMenuOpen(false);
   };
 
   // 关闭菜单时重置自定义输入状态
   const handleOpenChange = open => {
     setIsMenuOpen(open);
-    if (!open) {
+    if (open) {
+      refreshCurrentPreset();
+    } else {
       setShowCustomInput(false);
       setCustomSuvValue('');
     }
@@ -270,7 +242,7 @@ function SuvThresholdMenu({ commandsManager, servicesManager, ...props }) {
                 onPointerDown={e => e.stopPropagation()}
               >
                 <span>{preset.label}</span>
-                <span className="text-xs text-gray-500">SUV={preset.suvValue}</span>
+                <span className="text-xs text-gray-500">SUV 0–{preset.upper}</span>
               </Button>
             ))}
             {/* 自定义选项 */}
@@ -287,17 +259,18 @@ function SuvThresholdMenu({ commandsManager, servicesManager, ...props }) {
               >
                 <span>Custom</span>
                 <span className="text-xs text-gray-500">
-                  {currentPreset?.id === 'custom' ? `SUV=${currentPreset.suvValue}` : ''}
+                  {currentPreset?.id === 'custom' ? `SUV 0–${currentPreset.upper}` : ''}
                 </span>
               </Button>
             ) : (
               <div className="flex items-center gap-1 px-2 py-1.5">
-                <span className="whitespace-nowrap text-xs text-gray-400">SUV</span>
+                <span className="whitespace-nowrap text-xs text-gray-400">SUV上限</span>
                 <input
                   ref={inputRef}
                   type="number"
-                  min="0.1"
-                  step="0.5"
+                  aria-label="SUV显示上限"
+                  min="0"
+                  step="any"
                   value={customSuvValue}
                   onChange={e => setCustomSuvValue(e.target.value)}
                   onKeyDown={e => {

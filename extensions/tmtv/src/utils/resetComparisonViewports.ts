@@ -3,7 +3,8 @@ import comparison, { VIEWPORT_IDS_BY_SIDE } from '../services/TMTVComparisonServ
 import crosshairs from '../services/TMTVCrosshairService';
 import initialState from '../services/TMTVComparisonInitialState';
 import resetTMTVCamera from './resetTMTVCamera';
-import { DEFAULT_PET_SUV_VOI_RANGE } from './defaultPetVoiRange';
+import { getDefaultPetSuvVoiRange } from './defaultPetVoiRange';
+import getDefaultFusionColormap from './getDefaultFusionColormap';
 
 const isValidRange = range =>
   range &&
@@ -11,14 +12,15 @@ const isValidRange = range =>
   Number.isFinite(range.upper) &&
   range.upper > range.lower;
 
-/** 2026-12-08 功能说明：SUV 图层恢复统一端点，其余图层优先恢复首次记录的窗位。 */
-function getInitialRange(volume, metadataProvider, capturedRange) {
+/** 2026-12-10 功能说明：SUV 图层按各自部位恢复首屏预设，其余图层优先恢复首次记录的窗位。 */
+function getInitialRange(volume, metadataProvider, capturedRange, instance) {
   const imageIds = volume.imageIds || [];
   const firstImageId = imageIds[0];
   const imageId = imageIds[Math.floor(imageIds.length / 2)];
-  const suvbw = firstImageId && metadataProvider.get('scalingModule', firstImageId)?.suvbw;
-  if (volume.metadata?.Modality === 'PT' && Number.isFinite(suvbw) && suvbw > 0) {
-    return { ...DEFAULT_PET_SUV_VOI_RANGE };
+  if (volume.metadata?.Modality === 'PT' && firstImageId) {
+    const suvbw = metadataProvider.get('scalingModule', firstImageId)?.suvbw;
+    const range = getDefaultPetSuvVoiRange(instance, suvbw);
+    if (range) return range;
   }
   if (capturedRange) return capturedRange;
 
@@ -54,23 +56,18 @@ function resetViewport(viewport, modality, metadataProvider) {
     const volume = volumeId && cache.getVolume(volumeId);
     const volumeModality = volume?.metadata?.Modality;
     if (volumeModality !== 'CT' && volumeModality !== 'PT') continue;
-    const voiRange = getInitialRange(volume, metadataProvider, initial?.ranges[volumeId]);
+    const firstImageId = volumeModality === 'PT' && volume.imageIds?.[0];
+    const instance = firstImageId ? metadataProvider.get('instance', firstImageId) : undefined;
+    const voiRange = getInitialRange(volume, metadataProvider, initial?.ranges[volumeId], instance);
     const isFusionPT = modality === 'Fusion' && volumeModality === 'PT';
     const properties: any = {
       // setProperties 先 invert 再 colormap；先清零标志，再重建标准色表。
       invert: false,
-      colormap: isFusionPT
-        ? {
-            // 2026-09-16 功能说明：对比模式重置 Fusion 时恢复 red_hot，保持医生对比确认后的默认观感。
-            name: 'red_hot',
-            opacity: [
-              { value: 0, opacity: 0 },
-              { value: 0.05, opacity: 0.88 },
-              { value: 1, opacity: 0.95 },
-            ],
-          }
-        : { name: 'Grayscale' },
+      colormap: { name: 'Grayscale' },
     };
+    if (isFusionPT) {
+      properties.colormap = getDefaultFusionColormap(instance);
+    }
     if (voiRange) properties.voiRange = voiRange;
     if (modality === 'MIP') properties.slabThickness = 500;
     viewport.setProperties(properties, volumeId);

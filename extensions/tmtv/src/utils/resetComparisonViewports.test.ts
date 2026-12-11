@@ -224,6 +224,41 @@ describe('comparison viewport reset', () => {
     );
   });
 
+  it('resets each fusion palette and SUV range using the PET series on its own side', () => {
+    const getMetadata = metadata.get.getMockImplementation();
+    metadata.get.mockImplementation((type, imageId) => {
+      if (type === 'instance') {
+        return { SeriesDescription: imageId.startsWith('baseline') ? 'PET Brain' : 'PET WB' };
+      }
+      if (type === 'scalingModule') return { suvbw: 0.002 };
+      return getMetadata(type, imageId);
+    });
+
+    resetComparisonViewports(manager, metadata);
+    expect(viewports.get('baselineFusionAxial').setProperties).toHaveBeenCalledWith(
+      expect.objectContaining({
+        colormap: expect.objectContaining({ name: 'tmtv_hot_metal' }),
+        voiRange: { lower: 0, upper: 10 },
+      }),
+      'baseline-PT'
+    );
+    expect(viewports.get('followupFusionAxial').setProperties).toHaveBeenCalledWith(
+      expect.objectContaining({
+        colormap: expect.objectContaining({ name: 'red_hot' }),
+        voiRange: { lower: 0, upper: 6 },
+      }),
+      'followup-PT'
+    );
+    expect(viewports.get('baselineMIPSagittal').setProperties).toHaveBeenLastCalledWith(
+      { voiRange: { lower: 0, upper: 10 } },
+      'baseline-PT'
+    );
+    expect(viewports.get('followupMIPSagittal').setProperties).toHaveBeenLastCalledWith(
+      { voiRange: { lower: 0, upper: 6 } },
+      'followup-PT'
+    );
+  });
+
   it.each([NaN, Infinity, 0, -1])(
     'fits the image and restores zoom 1 from invalid scale %s',
     scale => {
