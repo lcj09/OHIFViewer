@@ -2,7 +2,7 @@ import OHIF from '@ohif/core';
 import * as cs from '@cornerstonejs/core';
 import { BaseVolumeViewport } from '@cornerstonejs/core';
 import * as csTools from '@cornerstonejs/tools';
-import html2canvas from 'html2canvas'; // [2026-10-19 新增] 用于截图保存当前视口布局到本地
+import html2canvas from 'html2canvas';
 import { classes } from '@ohif/core';
 import i18n from '@ohif/i18n';
 import getThresholdValues from './utils/getThresholdValue';
@@ -41,6 +41,8 @@ import {
 } from './utils/tmtvSegmentationScope';
 import addSegmentationRepresentationPreservingCamera from './utils/addSegmentationRepresentationPreservingCamera';
 import isLabelmapImageCacheComplete from './utils/isLabelmapImageCacheComplete';
+import { sendTMTVPrintImage, runTMTVPrintOperation } from './utils/tmtvPrintOperation';
+import zoomTMTVPrintAxialViewports from './utils/zoomTMTVPrintAxialViewports';
 
 const { SegmentationRepresentations } = Enums;
 const { formatPN } = utils;
@@ -1670,116 +1672,155 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
       crosshairDisplayService.disable();
     },
 
-    // 2026-10-19 功能说明：截取当前视口网格（所见即所得的布局）并下载到本地为 PNG 图片。
-    // 流程：定位 data-cy="viewport-grid" 容器 → html2canvas 截图 → 触发浏览器下载。
-    // 注意：截图完成后必须释放 canvas/链接 DOM 引用，避免内存泄漏。
-    printTMTVLayout: async () => {
-      let gridElement: Element | null = null;
-      let canvas: HTMLCanvasElement | null = null;
-      let link: HTMLAnchorElement | null = null;
-      try {
-        gridElement = document.querySelector('[data-cy="viewport-grid"]');
-        if (!gridElement) {
-          throw new Error('未找到视口网格容器');
-        }
+    /** 2026-12-14 功能说明：按活动视口所属检查登记打印任务，并发送整个视口网格的 JPG。 */
+    printTMTVLayout: () =>
+      runTMTVPrintOperation(async signal => {
+        let canvas: HTMLCanvasElement | null = null;
+        try {
+          const { activeViewportId } = viewportGridService.getState();
+          const studyUID = getViewportStudyUID(servicesManager, activeViewportId);
+          if (!studyUID) throw new Error('无法确定当前视口所属的检查。');
 
-        // 使用 html2canvas 截取整个网格（包含所有视口的 Canvas + SVG 标注 + React 覆盖层）
-        // scale 取 devicePixelRatio 以获得高清截图；backgroundColor 黑色与影像背景一致
-        canvas = await html2canvas(gridElement as HTMLElement, {
-          useCORS: true,
-          backgroundColor: '#000000',
-          scale: window.devicePixelRatio || 1,
-          logging: false,
-          // [2026-10-20 修复] html2canvas 会在克隆 DOM 中按 span 的行盒裁剪四角标注，
-          // 导致导出的文字只剩半行。仅修改截图副本，避免影响实时视口布局。
-          onclone: clonedDocument => {
-            const overlayTextElements = clonedDocument.querySelectorAll<HTMLElement>('.overlay-text');
-            overlayTextElements.forEach(element => {
-              element.style.position = 'absolute';
-              element.style.inset = '0';
-              element.style.width = '100%';
-              element.style.height = '100%';
-              element.style.overflow = 'visible';
-              element.style.lineHeight = 'normal';
-            });
+          const instances = cornerstoneViewportService
+            .getViewportDisplaySets(activeViewportId)
+            .map(displaySet => {
+              const image = displaySet.images?.[0];
+              const imageId = image?.imageId || image?.id;
+              return imageId ? metadataProvider.get('instance', imageId) : undefined;
+            })
+            .filter(
+              instance =>
+                instance?.StudyInstanceUID === studyUID &&
+                typeof instance.PatientID === 'string' &&
+                instance.PatientID.trim()
+            );
+          // 2026-12-14 功能说明：联调时允许缺检查号，优先使用同检查中具有完整标识的实例。
+          const instance =
+            instances.find(
+              instance =>
+                typeof instance.AccessionNumber === 'string' && instance.AccessionNumber.trim()
+            ) ?? instances[0];
+          if (!instance) throw new Error('当前检查缺少登记号，无法打印到对应目录。');
+          const identifiers = {
+            patientId: instance.PatientID.trim(),
+            accessionNumber:
+              typeof instance.AccessionNumber === 'string' ? instance.AccessionNumber.trim() : '',
+          };
 
-            const overlayElements = clonedDocument.querySelectorAll<HTMLElement>('.viewport-overlay');
-            overlayElements.forEach(element => {
-              element.style.overflow = 'visible';
-              element.style.lineHeight = 'normal';
-            });
+          const gridElement = document.querySelector<HTMLElement>('[data-cy="viewport-grid"]');
+          if (!gridElement) {
+            throw new Error('未找到视口网格容器');
+          }
 
-            const overlaySpans = clonedDocument.querySelectorAll<HTMLElement>('.viewport-overlay span');
-            overlaySpans.forEach(element => {
-              element.style.display = 'block';
-              element.style.overflow = 'visible';
-              element.style.maxHeight = 'none';
-              element.style.height = 'auto';
-              element.style.lineHeight = 'normal';
-              element.style.whiteSpace = 'nowrap';
-            });
-
-            // [2026-10-20 修复] 导出图片不包含当前视口的选中边框和交互按钮。
-            clonedDocument.querySelectorAll<HTMLElement>('.border-highlight').forEach(element => {
-              element.style.border = '0';
-              element.style.boxShadow = 'none';
-            });
-            clonedDocument.querySelectorAll<HTMLElement>('[data-cy="viewport-action-corners"]').forEach(element => {
-              element.style.display = 'none';
-            });
-
-            // 给文字上下边界留出少量安全区，避免字形超出视口边界后被裁掉。
-            clonedDocument.querySelectorAll<HTMLElement>('[data-cy="viewport-overlay-top-left"], [data-cy="viewport-overlay-top-right"]')
-              .forEach(element => {
-                element.style.top = '4px';
+          // 使用 html2canvas 截取整个网格（包含所有视口的 Canvas + SVG 标注 + React 覆盖层）
+          // scale 取 devicePixelRatio 以获得高清截图；backgroundColor 黑色与影像背景一致
+          const screenshot = await html2canvas(gridElement, {
+            useCORS: true,
+            backgroundColor: '#000000',
+            scale: window.devicePixelRatio || 1,
+            logging: false,
+            // [2026-10-20 修复] html2canvas 会在克隆 DOM 中按 span 的行盒裁剪四角标注，
+            // 导致导出的文字只剩半行。仅修改截图副本，避免影响实时视口布局。
+            onclone: (clonedDocument, clonedGrid) => {
+              zoomTMTVPrintAxialViewports(clonedGrid);
+              const overlayTextElements =
+                clonedDocument.querySelectorAll<HTMLElement>('.overlay-text');
+              overlayTextElements.forEach(element => {
+                element.style.position = 'absolute';
+                element.style.inset = '0';
+                element.style.width = '100%';
+                element.style.height = '100%';
+                element.style.overflow = 'visible';
+                element.style.lineHeight = 'normal';
               });
-            clonedDocument.querySelectorAll<HTMLElement>('[data-cy="viewport-overlay-bottom-left"], [data-cy="viewport-overlay-bottom-right"]')
-              .forEach(element => {
-                element.style.bottom = '4px';
+
+              const overlayElements =
+                clonedDocument.querySelectorAll<HTMLElement>('.viewport-overlay');
+              overlayElements.forEach(element => {
+                element.style.overflow = 'visible';
+                element.style.lineHeight = 'normal';
               });
-          },
-        });
 
-        // 转 PNG 并触发下载
-        const dataUrl = canvas.toDataURL('image/png');
-        const timestamp = new Date()
-          .toISOString()
-          .replace(/[:.]/g, '-')
-          .slice(0, 19);
-        link = document.createElement('a');
-        link.download = `TMTV_${timestamp}.png`;
-        link.href = dataUrl;
-        document.body.appendChild(link);
-        link.click();
+              const overlaySpans =
+                clonedDocument.querySelectorAll<HTMLElement>('.viewport-overlay span');
+              overlaySpans.forEach(element => {
+                element.style.display = 'block';
+                element.style.overflow = 'visible';
+                element.style.maxHeight = 'none';
+                element.style.height = 'auto';
+                element.style.lineHeight = 'normal';
+                element.style.whiteSpace = 'nowrap';
+              });
 
-        uiNotificationService.show({
-          title: '保存成功',
-          message: '当前视口布局已保存到本地',
-          type: 'success',
-        });
-      } catch (error) {
-        // 错误日志包含错误类型、发生位置、关键变量值（gridElement 是否找到）
-        console.warn(
-          '[printTMTVLayout] 截图保存失败',
-          error instanceof Error ? error.message : error,
-          { gridFound: !!gridElement }
-        );
-        uiNotificationService.show({
-          title: '保存失败',
-          message:
-            error instanceof Error ? error.message : '截图保存过程中发生错误',
-          type: 'error',
-        });
-      } finally {
-        // 显式释放 DOM 引用，便于 GC 回收 canvas 内存
-        if (link && link.parentNode) {
-          link.parentNode.removeChild(link);
+              // [2026-10-20 修复] 导出图片不包含当前视口的选中边框和交互按钮。
+              clonedDocument.querySelectorAll<HTMLElement>('.border-highlight').forEach(element => {
+                element.style.border = '0';
+                element.style.boxShadow = 'none';
+              });
+              clonedDocument
+                .querySelectorAll<HTMLElement>('[data-cy="viewport-action-corners"]')
+                .forEach(element => {
+                  element.style.display = 'none';
+                });
+
+              // 给文字上下边界留出少量安全区，避免字形超出视口边界后被裁掉。
+              clonedDocument
+                .querySelectorAll<HTMLElement>(
+                  '[data-cy="viewport-overlay-top-left"], [data-cy="viewport-overlay-top-right"]'
+                )
+                .forEach(element => {
+                  element.style.top = '4px';
+                });
+              clonedDocument
+                .querySelectorAll<HTMLElement>(
+                  '[data-cy="viewport-overlay-bottom-left"], [data-cy="viewport-overlay-bottom-right"]'
+                )
+                .forEach(element => {
+                  element.style.bottom = '4px';
+                });
+            },
+          });
+
+          canvas = screenshot;
+          if (signal.aborted) return;
+          const image = await new Promise<Blob | null>(resolve =>
+            screenshot.toBlob(resolve, 'image/jpeg', 0.95)
+          );
+          canvas.width = 0;
+          canvas.height = 0;
+          canvas = null;
+          if (signal.aborted) return;
+          if (!gridElement.isConnected) throw new Error('视口布局已关闭，请重新打印。');
+          if (
+            viewportGridService.getState().activeViewportId !== activeViewportId ||
+            getViewportStudyUID(servicesManager, activeViewportId) !== studyUID
+          ) {
+            throw new Error('截图期间切换了检查或活动视口，请重新打印。');
+          }
+          if (!image) throw new Error('未生成有效的 JPG 截图。');
+
+          await sendTMTVPrintImage(image, identifiers, signal);
+          if (signal.aborted) return;
+
+          uiNotificationService.show({
+            title: '打印图像已保存',
+            message: '当前布局的 JPG 已保存到报告工作站。',
+            type: 'success',
+          });
+        } catch (error) {
+          if (!signal.aborted) {
+            showTMTVError(
+              error instanceof Error ? error.message : '无法生成打印图像。',
+              '打印失败'
+            );
+          }
+        } finally {
+          if (canvas) {
+            canvas.width = 0;
+            canvas.height = 0;
+          }
         }
-        canvas = null;
-        link = null;
-        gridElement = null;
-      }
-    },
+      }),
   };
 
   const definitions = {

@@ -62,6 +62,7 @@
   "Save": "保存",
   "Print": "打印",
   "Save current viewport layout as a local image": "将当前视口布局保存为本地图片",
+  "Save current layout to the report workstation folder": "将当前布局保存到报告工作站目录",
   "Soft tissue": "软组织窗",
   "Stack Image Sync": "图像切片同步",
   "Stack Scroll": "切片滚动",

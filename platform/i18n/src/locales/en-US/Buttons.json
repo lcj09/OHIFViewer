@@ -46,6 +46,8 @@
   "Save": "Save",
   "Print": "Print",
   "Save current viewport layout as a local image": "Save current viewport layout as a local image",
+  "Save current layout to the report workstation folder": "Save current layout to the report workstation folder",
+  "Set print folder": "Set print folder",
   "Stack Scroll": "Stack Scroll",
   "Stack": "Stack",
   "Stack Image Sync": "Stack Image Sync",
