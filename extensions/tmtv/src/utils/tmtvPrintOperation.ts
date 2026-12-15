@@ -19,14 +19,18 @@ export function cancelTMTVPrintOperation() {
   activeOperation = undefined;
 }
 
-/** 2026-12-14 功能说明：随 JPG 发送检查标识，供工作站选择保存目录。 */
+/** 2026-12-14 功能说明：向配置的本机端口发送 JPG 和检查标识。 */
 export async function sendTMTVPrintImage(
   image: Blob,
   { patientId, accessionNumber }: { patientId: string; accessionNumber: string },
-  signal: AbortSignal
+  signal: AbortSignal,
+  port = 8029
 ) {
   if (!image.size || image.type !== 'image/jpeg') {
     throw new Error('未生成有效的 JPG 截图。');
+  }
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error('发送报告端口配置无效，请设置 1 到 65535 的整数。');
   }
 
   signal.throwIfAborted();
@@ -49,11 +53,11 @@ export async function sendTMTVPrintImage(
       signal: request.signal,
     };
     const response = await fetch(
-      `http://127.0.0.1:8029/api/pet/prints/${crypto.randomUUID()}`,
+      `http://127.0.0.1:${port}/api/pet/prints/${crypto.randomUUID()}`,
       options
     );
     if (response.status === 400) {
-      throw new Error('工作站拒绝了打印请求，请检查登记号、检查号和 JPG 图像。');
+      throw new Error('工作站拒绝了发送请求，请检查登记号、检查号和 JPG 图像。');
     }
     if (response.status !== 200 && response.status !== 201) {
       throw new Error(`工作站保存失败（HTTP ${response.status}）。`);

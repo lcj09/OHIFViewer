@@ -84,14 +84,14 @@ const toolbarButtons = [
       evaluate: 'evaluate.action',
     },
   },
-  // 2026-12-11 功能说明：打印当前整套布局到报告工作站监听的目录。
+  // 2026-12-14 功能说明：发送当前整套布局的 JPG 到报告工作站。
   {
     id: 'Print',
     uiType: 'ohif.toolButton',
     props: {
       icon: 'tool-print',
-      label: i18n.t('Buttons:Print'),
-      tooltip: i18n.t('Buttons:Save current layout to the report workstation folder'),
+      label: i18n.t('Buttons:Send Report'),
+      tooltip: i18n.t('Buttons:Send current layout to the report workstation'),
       commands: 'printTMTVLayout',
       evaluate: 'evaluate.action',
     },

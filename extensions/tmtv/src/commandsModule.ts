@@ -64,6 +64,7 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
     cornerstoneViewportService,
     segmentationService,
     toolbarService,
+    customizationService,
   } = servicesManager.services;
 
   const utilityModule = extensionManager.getModuleEntry(
@@ -1700,7 +1701,7 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
               instance =>
                 typeof instance.AccessionNumber === 'string' && instance.AccessionNumber.trim()
             ) ?? instances[0];
-          if (!instance) throw new Error('当前检查缺少登记号，无法打印到对应目录。');
+          if (!instance) throw new Error('当前检查缺少登记号，无法发送到对应目录。');
           const identifiers = {
             patientId: instance.PatientID.trim(),
             accessionNumber:
@@ -1795,23 +1796,26 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
             viewportGridService.getState().activeViewportId !== activeViewportId ||
             getViewportStudyUID(servicesManager, activeViewportId) !== studyUID
           ) {
-            throw new Error('截图期间切换了检查或活动视口，请重新打印。');
+            throw new Error('截图期间切换了检查或活动视口，请重新发送。');
           }
           if (!image) throw new Error('未生成有效的 JPG 截图。');
 
-          await sendTMTVPrintImage(image, identifiers, signal);
+          const sendConfig = customizationService.getCustomization('tmtv.reportSend') as
+            | { port?: number }
+            | undefined;
+          await sendTMTVPrintImage(image, identifiers, signal, sendConfig?.port);
           if (signal.aborted) return;
 
           uiNotificationService.show({
-            title: '打印图像已保存',
+            title: '发送报告成功',
             message: '当前布局的 JPG 已保存到报告工作站。',
             type: 'success',
           });
         } catch (error) {
           if (!signal.aborted) {
             showTMTVError(
-              error instanceof Error ? error.message : '无法生成打印图像。',
-              '打印失败'
+              error instanceof Error ? error.message : '无法生成报告图像。',
+              '发送报告失败'
             );
           }
         } finally {
