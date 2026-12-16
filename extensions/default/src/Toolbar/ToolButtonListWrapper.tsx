@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Popover,
   PopoverTrigger,
@@ -13,6 +13,7 @@ import { useToolbar } from '@ohif/core/src';
 
 interface ToolButtonListWrapperProps {
   buttonSection: string;
+  closeOnViewportPointerDown?: boolean;
   onInteraction?: (details: { itemId: string; commands?: Record<string, unknown> }) => void;
   id: string;
 }
@@ -25,10 +26,32 @@ interface ToolButtonListWrapperProps {
  * 原拆分按钮（ToolButtonListDefault/Divider/DropDown 下拉）实现见 git 历史，
  * 需要恢复时还原本文件即可。选中工具的交互逻辑（onInteraction/onToolbar）保持不变。
  */
-export default function ToolButtonListWrapper({ buttonSection, id }: ToolButtonListWrapperProps) {
+export default function ToolButtonListWrapper({
+  buttonSection,
+  closeOnViewportPointerDown = false,
+  id,
+}: ToolButtonListWrapperProps) {
   const { onInteraction, toolbarButtons } = useToolbar({
     buttonSection,
   });
+  const [open, setOpen] = useState(false);
+  const hasButtons = Boolean(toolbarButtons?.length);
+
+  useEffect(() => {
+    if (!closeOnViewportPointerDown || !open || !hasButtons) {
+      return;
+    }
+
+    // 2026-12-16 功能说明：在捕获阶段按下视口即收起菜单，保留视口对同一次操作的处理。
+    const handleViewportPointerDown = (event: PointerEvent) => {
+      if (event.target instanceof Element && event.target.closest('[data-cy="viewport-pane"]')) {
+        setOpen(false);
+      }
+    };
+
+    document.addEventListener('pointerdown', handleViewportPointerDown, true);
+    return () => document.removeEventListener('pointerdown', handleViewportPointerDown, true);
+  }, [closeOnViewportPointerDown, hasButtons, open]);
 
   if (!toolbarButtons?.length) {
     return null;
@@ -42,7 +65,10 @@ export default function ToolButtonListWrapper({ buttonSection, id }: ToolButtonL
 
   return (
     <div data-cy={id}>
-      <Popover>
+      <Popover
+        open={closeOnViewportPointerDown ? open : undefined}
+        onOpenChange={closeOnViewportPointerDown ? setOpen : undefined}
+      >
         <Tooltip>
           <TooltipTrigger asChild>
             <PopoverTrigger asChild>

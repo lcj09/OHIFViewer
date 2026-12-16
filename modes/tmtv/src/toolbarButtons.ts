@@ -102,6 +102,7 @@ const toolbarButtons = [
     uiType: 'ohif.toolButtonList',
     props: {
       buttonSection: true,
+      closeOnViewportPointerDown: true,
     },
   },
   {
