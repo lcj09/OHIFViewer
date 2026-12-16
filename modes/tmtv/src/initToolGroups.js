@@ -2,6 +2,11 @@ import { MIN_SEGMENTATION_DRAWING_RADIUS, MAX_SEGMENTATION_DRAWING_RADIUS } from
 import { PlanarFreehandROITool, CrosshairsTool } from '@cornerstonejs/tools'; // [2026-05-11 新增] 导入CrosshairsTool，用于修补mouseMoveCallback崩溃问题
 import { getRenderingEngine } from '@cornerstonejs/core'; // [2026-05-20 新增] 用于获取视口实例以重置相机旋转
 import { wrapGetTextLinesWithSUV } from 'd:/OHIF/extensions/tmtv/src/utils/fusionMeasurementText'; // [2026-07-07 新增] Fusion视口测量结果显示SUV值
+import {
+  getEllipseArea,
+  getPolygonArea,
+  getRectangleArea,
+} from '../../../extensions/tmtv/src/utils/measurementArea';
 
 // [2026-05-11 修改] 工具组ID定义
 // 移除了 MPR: 'mpr'，原因：TMTV模式不再创建独立的MPR工具组，
@@ -63,10 +68,11 @@ function _initToolGroups(toolNames, Enums, toolGroupService, commandsManager) {
       { toolName: toolNames.Bidirectional },
       { toolName: toolNames.DragProbe },
       { toolName: toolNames.Probe },
-      { toolName: toolNames.EllipticalROI },
-      { toolName: toolNames.RectangleROI },
+      // 2026-12-16 在测量结果写入缓存前应用 TMTV 的物理面积算法。
+      { toolName: toolNames.EllipticalROI, configuration: { getCalibratedArea: getEllipseArea } },
+      { toolName: toolNames.RectangleROI, configuration: { getCalibratedArea: getRectangleArea } },
       // 2026-04-29 - 添加多边形测量和圆测量工具到passive数组
-      { toolName: toolNames.PlanarFreehandROI },
+      { toolName: toolNames.PlanarFreehandROI, configuration: { getCalibratedArea: getPolygonArea } },
       { toolName: toolNames.CircleROI },
       // [2026-06-26 新增] 球体测量工具 - 3D球体统计(SUV Max/Min/Mean, 面积, 体积)
       { toolName: toolNames.SphereROI },
@@ -459,12 +465,17 @@ function _initToolGroups(toolNames, Enums, toolGroupService, commandsManager) {
       //   - PT视口的targetId类似 "volumeId:ptVolume"
       //   - 两者不同！所以CT有缓存不代表PT也有缓存
       const hasCachedStats = data.cachedStats && data.cachedStats[targetId];
+      // 2026-12-16 旧多边形缓存需要在当前视口绘制文字前同步重算面积。
+      const needsAreaRefresh =
+        this.configuration.getCalibratedArea &&
+        data.contour?.closed &&
+        hasCachedStats?.areaCalculationVersion !== 1;
 
       // 判断是否需要强制计算stats的条件：
       // 条件A: !hasCachedStats → 该viewport还没有自己的缓存数据（如PT首次渲染）
       // 条件B: savedInvalidated → 原始逻辑要求计算（正常刷新场景）
       // 满足任一条件就进入stats计算
-      if (!hasCachedStats || savedInvalidated) {
+      if (!hasCachedStats || savedInvalidated || needsAreaRefresh) {
         // [2026-04-29] 关键：临时将invalidated设为true，打开stats计算的"门"
         annotation.invalidated = true;
         try {

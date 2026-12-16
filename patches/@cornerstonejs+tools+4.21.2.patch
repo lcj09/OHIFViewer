@@ -167,3 +167,137 @@ index 307ca21..e6602dd 100644
      const BUFFER_SIZE = volumePixelData.byteLength;
      const UPDATED_VOXELS_COUNTER_BUFFER_SIZE = numIterations * Uint32Array.BYTES_PER_ELEMENT;
      const BOUNDS_BUFFER_SIZE = 6 * Int32Array.BYTES_PER_ELEMENT;
+diff --git a/node_modules/@cornerstonejs/tools/dist/esm/tools/annotation/EllipticalROITool.js b/node_modules/@cornerstonejs/tools/dist/esm/tools/annotation/EllipticalROITool.js
+index 62728f7..340106f 100644
+--- a/node_modules/@cornerstonejs/tools/dist/esm/tools/annotation/EllipticalROITool.js
++++ b/node_modules/@cornerstonejs/tools/dist/esm/tools/annotation/EllipticalROITool.js
+@@ -399,8 +399,14 @@ class EllipticalROITool extends AnnotationTool {
+                 const canvasCoordinates = points.map((p) => viewport.worldToCanvas(p));
+                 const canvasCorners = (getCanvasEllipseCorners(canvasCoordinates));
+                 const { centerPointRadius } = this.configuration;
+-                if (!data.cachedStats[targetId] ||
+-                    data.cachedStats[targetId].areaUnit == null) {
++                const cachedArea = data.cachedStats[targetId];
++                // 2026-12-16 TMTV：已有面积缓存首次显示时同步按校准算法重算。
++                const needsAreaRefresh = this.configuration.getCalibratedArea &&
++                    cachedArea?.areaUnit != null && cachedArea.areaCalculationVersion !== 1;
++                if (cachedArea?.areaUnit == null || needsAreaRefresh) {
++                    if (needsAreaRefresh) {
++                        annotation.invalidated = true;
++                    }
+                     data.cachedStats[targetId] = {
+                         Modality: null,
+                         area: null,
+@@ -548,11 +554,15 @@ class EllipticalROITool extends AnnotationTool {
+                     const { worldWidth, worldHeight } = getWorldWidthAndHeightFromTwoPoints(viewPlaneNormal, viewUp, worldPos1, worldPos2);
+                     const isEmptyArea = worldWidth === 0 && worldHeight === 0;
+                     const handles = [pos1Index, pos2Index];
+-                    const { scale, areaUnit } = getCalibratedLengthUnitsAndScale(image, handles);
++                    const calibrate = getCalibratedLengthUnitsAndScale(image, handles);
++                    const { scale, areaUnit } = calibrate;
+                     const aspect = getCalibratedAspect(image);
+-                    const area = Math.abs(Math.PI *
+-                        (worldWidth / scale / 2) *
+-                        (worldHeight / aspect / scale / 2));
++                    const { getCalibratedArea } = this.configuration;
++                    const area = getCalibratedArea
++                        ? getCalibratedArea(points, imageData, calibrate)
++                        : Math.abs(Math.PI *
++                            (worldWidth / scale / 2) *
++                            (worldHeight / aspect / scale / 2));
+                     const pixelUnitsOptions = {
+                         isPreScaled: isViewportPreScaled(viewport, targetId),
+                         isSuvScaled: this.isSuvScaled(viewport, targetId, annotation.metadata.referencedImageId),
+@@ -571,6 +581,7 @@ class EllipticalROITool extends AnnotationTool {
+                     cachedStats[targetId] = {
+                         Modality: metadata.Modality,
+                         area,
++                        ...(getCalibratedArea && { areaCalculationVersion: 1 }),
+                         mean: stats.mean?.value,
+                         max: stats.max?.value,
+                         min: stats.min?.value,
+diff --git a/node_modules/@cornerstonejs/tools/dist/esm/tools/annotation/PlanarFreehandROITool.js b/node_modules/@cornerstonejs/tools/dist/esm/tools/annotation/PlanarFreehandROITool.js
+index be44645..175a845 100644
+--- a/node_modules/@cornerstonejs/tools/dist/esm/tools/annotation/PlanarFreehandROITool.js
++++ b/node_modules/@cornerstonejs/tools/dist/esm/tools/annotation/PlanarFreehandROITool.js
+@@ -391,7 +391,14 @@ class PlanarFreehandROITool extends ContourSegmentationBaseTool {
+         }
+         if (!this.commonData?.movingTextBox) {
+             const { data } = annotation;
+-            if (!data.cachedStats[targetId]?.unit) {
++            const cachedArea = data.cachedStats[targetId];
++            // 2026-12-16 TMTV：仅闭合轮廓有面积，已有面积缓存首次显示时同步重算。
++            const needsAreaRefresh = this.configuration.getCalibratedArea &&
++                data.contour?.closed && cachedArea?.unit && cachedArea.areaCalculationVersion !== 1;
++            if (!cachedArea?.unit || needsAreaRefresh) {
++                if (needsAreaRefresh) {
++                    annotation.invalidated = true;
++                }
+                 data.cachedStats[targetId] = {
+                     Modality: null,
+                     area: null,
+@@ -427,8 +434,10 @@ class PlanarFreehandROITool extends ContourSegmentationBaseTool {
+             kMin = Math.min(kMin, worldPosIndex[2]);
+             kMax = Math.max(kMax, worldPosIndex[2]);
+         }
+-        let area = polyline.getArea(canvasCoordinates) / scale / scale;
+-        area *= deltaInX * deltaInY;
++        const { getCalibratedArea } = this.configuration;
++        const area = getCalibratedArea
++            ? getCalibratedArea(points, imageData, calibratedScale)
++            : (polyline.getArea(canvasCoordinates) / scale / scale) * (deltaInX * deltaInY);
+         const perimeter = PlanarFreehandROITool.calculateLengthInIndex(calibratedScale, indexPoints, closed);
+         const iDelta = 0.01 * (iMax - iMin);
+         const jDelta = 0.01 * (jMax - jMin);
+@@ -499,6 +508,7 @@ class PlanarFreehandROITool extends ContourSegmentationBaseTool {
+         cachedStats[targetId] = {
+             Modality: metadata.Modality,
+             area,
++            ...(getCalibratedArea && { areaCalculationVersion: 1 }),
+             perimeter,
+             mean: stats.mean?.value,
+             max: stats.max?.value,
+diff --git a/node_modules/@cornerstonejs/tools/dist/esm/tools/annotation/RectangleROITool.js b/node_modules/@cornerstonejs/tools/dist/esm/tools/annotation/RectangleROITool.js
+index 39ac1a3..de6f314 100644
+--- a/node_modules/@cornerstonejs/tools/dist/esm/tools/annotation/RectangleROITool.js
++++ b/node_modules/@cornerstonejs/tools/dist/esm/tools/annotation/RectangleROITool.js
+@@ -334,8 +334,14 @@ class RectangleROITool extends AnnotationTool {
+                     styleSpecifier,
+                 });
+                 const { viewPlaneNormal, viewUp } = viewport.getCamera();
+-                if (!data.cachedStats[targetId] ||
+-                    data.cachedStats[targetId].areaUnit == null) {
++                const cachedArea = data.cachedStats[targetId];
++                // 2026-12-16 TMTV：已有面积缓存首次显示时同步按校准算法重算。
++                const needsAreaRefresh = this.configuration.getCalibratedArea &&
++                    cachedArea?.areaUnit != null && cachedArea.areaCalculationVersion !== 1;
++                if (cachedArea?.areaUnit == null || needsAreaRefresh) {
++                    if (needsAreaRefresh) {
++                        annotation.invalidated = true;
++                    }
+                     data.cachedStats[targetId] = {
+                         Modality: null,
+                         area: null,
+@@ -456,9 +462,11 @@ class RectangleROITool extends AnnotationTool {
+                     ];
+                     const handles = [pos1Index, pos2Index];
+                     const calibrate = getCalibratedLengthUnitsAndScale(image, handles);
+-                    const width = RectangleROITool.calculateLengthInIndex(calibrate, indexHandles.slice(0, 2));
+-                    const height = RectangleROITool.calculateLengthInIndex(calibrate, indexHandles.slice(2, 4));
+-                    const area = Math.abs(width * height);
++                    const { getCalibratedArea } = this.configuration;
++                    const area = getCalibratedArea
++                        ? getCalibratedArea(worldHandles, imageData, calibrate)
++                        : Math.abs(RectangleROITool.calculateLengthInIndex(calibrate, indexHandles.slice(0, 2)) *
++                            RectangleROITool.calculateLengthInIndex(calibrate, indexHandles.slice(2, 4)));
+                     const { areaUnit } = calibrate;
+                     const pixelUnitsOptions = {
+                         isPreScaled: isViewportPreScaled(viewport, targetId),
+@@ -477,6 +485,7 @@ class RectangleROITool extends AnnotationTool {
+                     cachedStats[targetId] = {
+                         Modality: metadata.Modality,
+                         area,
++                        ...(getCalibratedArea && { areaCalculationVersion: 1 }),
+                         mean: stats.mean?.value,
+                         stdDev: stats.stdDev?.value,
+                         max: stats.max?.value,

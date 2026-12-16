@@ -198,6 +198,7 @@ function _findPtStats(cachedStats: Record<string, any>) {
 }
 
 /**
+ * 2026-12-16 功能说明：融合视口采用 PET 测量的统计项顺序、数值精度和单位位置。
  * 包装getTextLines函数，在原有文本基础上添加SUV值（从cachedStats中获取PT volume的统计）
  *
  * 原理：
@@ -212,6 +213,8 @@ function _findPtStats(cachedStats: Record<string, any>) {
  */
 export function wrapGetTextLinesWithSUV(originalGetTextLines: Function) {
   return function (data: any, targetId: string) {
+    if (!data) return [];
+
     const { cachedStats } = data;
     if (!cachedStats) {
       const lines = originalGetTextLines(data, targetId);
@@ -237,30 +240,27 @@ export function wrapGetTextLinesWithSUV(originalGetTextLines: Function) {
     const safeTextLines = Array.isArray(textLines) ? textLines : [];
 
     // 查找PT volume的stats（Modality === 'PT'）
-    const ptStatsEntry = _findPtStats(cachedStats);
-    let ptStats = ptStatsEntry?.[1];
+    const ptStats = _findPtStats(cachedStats)?.[1];
 
     // 2026-10-19 如果cachedStats中没有PT stats，触发原生工具重新计算
     if (!ptStats) {
       _requestNativePtStatsRecompute(data, targetId);
+      return safeTextLines;
     }
 
-    // 如果没有找到PT stats，返回原始文本
-    if (!ptStats) return safeTextLines;
+    const { mean, max, min, stdDev, modalityUnit, suvMean, suvMax, suvMin } = ptStats;
+    const petStats = [
+      { label: 'Mean', value: mean ?? suvMean, unit: mean == null ? 'SUV' : modalityUnit },
+      { label: 'Max', value: max ?? suvMax, unit: max == null ? 'SUV' : modalityUnit },
+      { label: 'Min', value: min ?? suvMin, unit: min == null ? 'SUV' : modalityUnit },
+      { label: 'Std Dev', value: stdDev, unit: modalityUnit },
+    ];
+    const petLines = petStats
+      .filter(({ value }) => Number.isFinite(value))
+      .map(({ label, value, unit }) =>
+        `${label}: ${csUtils.roundNumber(value)} ${unit || ''}`.trimEnd()
+      );
 
-    // 检查PT stats是否有有效的SUV值
-    const suvMax = ptStats.max ?? ptStats.suvMax;
-    const suvMin = ptStats.min ?? ptStats.suvMin;
-    const suvMean = ptStats.mean ?? ptStats.suvMean;
-
-    if (suvMin == null && suvMax == null && suvMean == null) return safeTextLines;
-
-    // 添加SUV值到文本
-    const suvLines: string[] = [];
-    if (suvMax != null) suvLines.push(`SUV Max: ${csUtils.roundNumber(suvMax)}`);
-    if (suvMin != null) suvLines.push(`SUV Min: ${csUtils.roundNumber(suvMin)}`);
-    if (suvMean != null) suvLines.push(`SUV Mean: ${csUtils.roundNumber(suvMean)}`);
-
-    return [...safeTextLines, ...suvLines];
+    return [...safeTextLines, ...petLines];
   };
 }
