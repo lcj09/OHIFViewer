@@ -15,7 +15,7 @@ function initDefaultToolGroup(extensionManager, toolGroupService, commandsManage
     '@ohif/extension-cornerstone.utilityModule.tools'
   );
 
-  const { toolNames, Enums } = utilityModule.exports;
+  const { toolNames, Enums, roiMeasurementConfiguration } = utilityModule.exports;
 
   const tools = {
     // 2026-12-07 功能说明：曾按需求将默认激活工具改为 Length，后按用户要求恢复
@@ -67,9 +67,13 @@ function initDefaultToolGroup(extensionManager, toolGroupService, commandsManage
       { toolName: toolNames.Bidirectional },
       { toolName: toolNames.DragProbe },
       { toolName: toolNames.Probe },
-      { toolName: toolNames.EllipticalROI },
-      { toolName: toolNames.CircleROI },
-      { toolName: toolNames.RectangleROI },
+      // 2026-12-17 为基础查看器的序列视口启用校准面积和圆形旋转取样修复。
+      {
+        toolName: toolNames.EllipticalROI,
+        configuration: roiMeasurementConfiguration.EllipticalROI,
+      },
+      { toolName: toolNames.CircleROI, configuration: roiMeasurementConfiguration.CircleROI },
+      { toolName: toolNames.RectangleROI, configuration: roiMeasurementConfiguration.RectangleROI },
       { toolName: toolNames.StackScroll },
       { toolName: toolNames.Angle },
       { toolName: toolNames.CobbAngle },
@@ -82,7 +86,10 @@ function initDefaultToolGroup(extensionManager, toolGroupService, commandsManage
         },
       },
       { toolName: toolNames.UltrasoundDirectional },
-      { toolName: toolNames.PlanarFreehandROI },
+      {
+        toolName: toolNames.PlanarFreehandROI,
+        configuration: roiMeasurementConfiguration.PlanarFreehandROI,
+      },
       { toolName: toolNames.SplineROI },
       { toolName: toolNames.LivewireContour },
       { toolName: toolNames.WindowLevelRegion },
@@ -182,7 +189,7 @@ function initMPRToolGroup(extensionManager, toolGroupService, commandsManager) {
   const serviceManager = extensionManager._servicesManager;
   const { cornerstoneViewportService } = serviceManager.services;
 
-  const { toolNames, Enums } = utilityModule.exports;
+  const { toolNames, Enums, roiMeasurementConfiguration } = utilityModule.exports;
 
   const tools = {
     active: [
@@ -228,13 +235,20 @@ function initMPRToolGroup(extensionManager, toolGroupService, commandsManager) {
       { toolName: toolNames.Bidirectional },
       { toolName: toolNames.DragProbe },
       { toolName: toolNames.Probe },
-      { toolName: toolNames.EllipticalROI },
-      { toolName: toolNames.CircleROI },
-      { toolName: toolNames.RectangleROI },
+      // 2026-12-17 MPR 视口沿用序列视口的 ROI 面积和圆形取样配置。
+      {
+        toolName: toolNames.EllipticalROI,
+        configuration: roiMeasurementConfiguration.EllipticalROI,
+      },
+      { toolName: toolNames.CircleROI, configuration: roiMeasurementConfiguration.CircleROI },
+      { toolName: toolNames.RectangleROI, configuration: roiMeasurementConfiguration.RectangleROI },
       { toolName: toolNames.StackScroll },
       { toolName: toolNames.Angle },
       { toolName: toolNames.CobbAngle },
-      { toolName: toolNames.PlanarFreehandROI },
+      {
+        toolName: toolNames.PlanarFreehandROI,
+        configuration: roiMeasurementConfiguration.PlanarFreehandROI,
+      },
       { toolName: toolNames.SplineROI },
       { toolName: toolNames.LivewireContour },
       { toolName: toolNames.WindowLevelRegion },

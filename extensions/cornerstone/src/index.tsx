@@ -31,6 +31,7 @@ import * as CornerstoneExtensionTypes from './types';
 import initCornerstoneTools, { toolNames } from './initCornerstoneTools';
 import { getEnabledElement, reset as enabledElementReset, setEnabledElement } from './state';
 import dicomLoaderService from './utils/dicomLoaderService';
+import { roiMeasurementConfiguration } from './utils/roiMeasurementConfiguration';
 import getActiveViewportEnabledElement from './utils/getActiveViewportEnabledElement';
 
 import { id } from './id';
@@ -516,6 +517,7 @@ const cornerstoneExtension: Types.Extensions.Extension = {
         exports: {
           toolNames,
           Enums: cs3DToolsEnums,
+          roiMeasurementConfiguration,
         },
       },
       {
