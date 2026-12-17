@@ -1,7 +1,7 @@
 import { MIN_SEGMENTATION_DRAWING_RADIUS, MAX_SEGMENTATION_DRAWING_RADIUS } from './constants';
 import { PlanarFreehandROITool, CrosshairsTool } from '@cornerstonejs/tools'; // [2026-05-11 新增] 导入CrosshairsTool，用于修补mouseMoveCallback崩溃问题
 import { getRenderingEngine } from '@cornerstonejs/core'; // [2026-05-20 新增] 用于获取视口实例以重置相机旋转
-import { wrapGetTextLinesWithSUV } from 'd:/OHIF/extensions/tmtv/src/utils/fusionMeasurementText'; // [2026-07-07 新增] Fusion视口测量结果显示SUV值
+import { configureTmtvRoiMeasurement } from '../../../extensions/tmtv/src/utils/fusionMeasurementText';
 import {
   getEllipseArea,
   getPolygonArea,
@@ -200,33 +200,22 @@ function _initToolGroups(toolNames, Enums, toolGroupService, commandsManager) {
   });
   toolGroupService.createToolGroupAndAddTools(toolGroupIds.default, tools);
 
-  // [2026-07-07 新增] 为Fusion和PT工具组的测量工具添加SUV值显示
-  // 原理：wrapGetTextLinesWithSUV会检查cachedStats中是否有PT volume的统计
-  //       如果没有（CT视口），则返回原始文本，不影响其他视口
-  //       如果cachedStats中缺少PT entry（如双击还原后），会从其他视口主动查找PT volume计算
-  // 适用工具：椭圆(EllipticalROI)、矩形(RectangleROI)、多边形(PlanarFreehandROI)、圆(CircleROI)、球体(SphereROI)
-  const suvToolGroupIds = [toolGroupIds.Fusion, toolGroupIds.PT];
-  const suvToolNames = [
+  // 2026-12-16 为各 TMTV ROI 工具组安装按目标体积取样的逻辑，仅在融合视口追加 PET 文字。
+  const roiToolGroupIds = [toolGroupIds.CT, toolGroupIds.PT, toolGroupIds.Fusion, toolGroupIds.default];
+  const roiToolNames = [
     toolNames.EllipticalROI,
     toolNames.RectangleROI,
     toolNames.PlanarFreehandROI,
     toolNames.CircleROI,
     toolNames.SphereROI,
   ];
-  for (const tgId of suvToolGroupIds) {
-    const toolGroup = toolGroupService.getToolGroup(tgId);
-    if (toolGroup) {
-      const csToolGroup = toolGroup._toolGroup || toolGroup;
-      for (const toolName of suvToolNames) {
-        try {
-          const tool = csToolGroup.getToolInstance(toolName);
-          if (tool?.configuration?.getTextLines) {
-            const originalGetTextLines = tool.configuration.getTextLines;
-            tool.configuration.getTextLines = wrapGetTextLinesWithSUV(originalGetTextLines);
-          }
-        } catch (e) {
-          console.warn(`initToolGroups: 包装${tgId}/${toolName}的getTextLines失败`, e);
-        }
+  for (const groupId of roiToolGroupIds) {
+    const group = toolGroupService.getToolGroup(groupId);
+    const csToolGroup = group?._toolGroup || group;
+    for (const toolName of roiToolNames) {
+      const tool = csToolGroup?.getToolInstance(toolName);
+      if (tool?.configuration?.getTextLines) {
+        configureTmtvRoiMeasurement(tool, groupId === toolGroupIds.Fusion);
       }
     }
   }

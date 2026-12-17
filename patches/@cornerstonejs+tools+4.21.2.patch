@@ -217,10 +217,27 @@ index 62728f7..340106f 100644
                          max: stats.max?.value,
                          min: stats.min?.value,
 diff --git a/node_modules/@cornerstonejs/tools/dist/esm/tools/annotation/PlanarFreehandROITool.js b/node_modules/@cornerstonejs/tools/dist/esm/tools/annotation/PlanarFreehandROITool.js
-index be44645..175a845 100644
+index be44645..5d7f67c 100644
 --- a/node_modules/@cornerstonejs/tools/dist/esm/tools/annotation/PlanarFreehandROITool.js
 +++ b/node_modules/@cornerstonejs/tools/dist/esm/tools/annotation/PlanarFreehandROITool.js
-@@ -391,7 +391,14 @@ class PlanarFreehandROITool extends ContourSegmentationBaseTool {
+@@ -140,7 +140,7 @@ class PlanarFreehandROITool extends ContourSegmentationBaseTool {
+                 if (!image) {
+                     continue;
+                 }
+-                const { imageData, metadata } = image;
++                const { imageData, metadata, voxelManager } = image;
+                 const canvasCoordinates = points.map((p) => viewport.worldToCanvas(p));
+                 const modalityUnitOptions = {
+                     isPreScaled: isViewportPreScaled(viewport, targetId),
+@@ -181,6 +181,7 @@ class PlanarFreehandROITool extends ContourSegmentationBaseTool {
+                     canvasCoordinates,
+                     points,
+                     imageData,
++                    voxelManager,
+                     metadata,
+                     cachedStats,
+                     modalityUnit,
+@@ -391,7 +392,14 @@ class PlanarFreehandROITool extends ContourSegmentationBaseTool {
          }
          if (!this.commonData?.movingTextBox) {
              const { data } = annotation;
@@ -236,7 +253,19 @@ index be44645..175a845 100644
                  data.cachedStats[targetId] = {
                      Modality: null,
                      area: null,
-@@ -427,8 +434,10 @@ class PlanarFreehandROITool extends ContourSegmentationBaseTool {
+@@ -408,9 +416,9 @@ class PlanarFreehandROITool extends ContourSegmentationBaseTool {
+             }
+         }
+     }
+-    updateClosedCachedStats({ viewport, points, imageData, metadata, cachedStats, targetId, modalityUnit, canvasCoordinates, calibratedScale, deltaInX, deltaInY, }) {
++    updateClosedCachedStats({ viewport, points, imageData, voxelManager, metadata, cachedStats, targetId, modalityUnit, canvasCoordinates, calibratedScale, deltaInX, deltaInY, }) {
+         const { scale, areaUnit, unit } = calibratedScale;
+-        const { voxelManager } = viewport.getImageData();
++        // 2026-12-16 使用目标体积的体素，融合视口的默认体积可能是 CT。
+         const indexPoints = points.map((point) => imageData.worldToIndex(point));
+         let iMin = Number.MAX_SAFE_INTEGER;
+         let iMax = Number.MIN_SAFE_INTEGER;
+@@ -427,8 +435,10 @@ class PlanarFreehandROITool extends ContourSegmentationBaseTool {
              kMin = Math.min(kMin, worldPosIndex[2]);
              kMax = Math.max(kMax, worldPosIndex[2]);
          }
@@ -249,7 +278,7 @@ index be44645..175a845 100644
          const perimeter = PlanarFreehandROITool.calculateLengthInIndex(calibratedScale, indexPoints, closed);
          const iDelta = 0.01 * (iMax - iMin);
          const jDelta = 0.01 * (jMax - jMin);
-@@ -499,6 +508,7 @@ class PlanarFreehandROITool extends ContourSegmentationBaseTool {
+@@ -499,6 +509,7 @@ class PlanarFreehandROITool extends ContourSegmentationBaseTool {
          cachedStats[targetId] = {
              Modality: metadata.Modality,
              area,
