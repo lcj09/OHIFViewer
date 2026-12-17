@@ -2,6 +2,7 @@ import { MIN_SEGMENTATION_DRAWING_RADIUS, MAX_SEGMENTATION_DRAWING_RADIUS } from
 import { PlanarFreehandROITool, CrosshairsTool } from '@cornerstonejs/tools'; // [2026-05-11 新增] 导入CrosshairsTool，用于修补mouseMoveCallback崩溃问题
 import { getRenderingEngine } from '@cornerstonejs/core'; // [2026-05-20 新增] 用于获取视口实例以重置相机旋转
 import { configureTmtvRoiMeasurement } from '../../../extensions/tmtv/src/utils/fusionMeasurementText';
+import { sampleCircleVoxels } from '../../../extensions/cornerstone/src/utils/roiVoxelSampling';
 import {
   getEllipseArea,
   getPolygonArea,
@@ -73,7 +74,11 @@ function _initToolGroups(toolNames, Enums, toolGroupService, commandsManager) {
       { toolName: toolNames.RectangleROI, configuration: { getCalibratedArea: getRectangleArea } },
       // 2026-04-29 - 添加多边形测量和圆测量工具到passive数组
       { toolName: toolNames.PlanarFreehandROI, configuration: { getCalibratedArea: getPolygonArea } },
-      { toolName: toolNames.CircleROI },
+      // 2026-12-17 TMTV 圆形 ROI 按标注所在物理平面取样，旋转视口后保持同一批体素。
+      {
+        toolName: toolNames.CircleROI,
+        configuration: { sampleCircleVoxels, roiSamplingVersion: 1 },
+      },
       // [2026-06-26 新增] 球体测量工具 - 3D球体统计(SUV Max/Min/Mean, 面积, 体积)
       { toolName: toolNames.SphereROI },
       { toolName: toolNames.StackScroll },

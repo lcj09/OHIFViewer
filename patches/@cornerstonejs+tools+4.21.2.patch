@@ -330,3 +330,89 @@ index 39ac1a3..de6f314 100644
                          mean: stats.mean?.value,
                          stdDev: stats.stdDev?.value,
                          max: stats.max?.value,
+diff --git a/node_modules/@cornerstonejs/tools/dist/esm/tools/annotation/CircleROITool.js b/node_modules/@cornerstonejs/tools/dist/esm/tools/annotation/CircleROITool.js
+index 4f76309..8a556db 100644
+--- a/node_modules/@cornerstonejs/tools/dist/esm/tools/annotation/CircleROITool.js
++++ b/node_modules/@cornerstonejs/tools/dist/esm/tools/annotation/CircleROITool.js
+@@ -355,8 +355,16 @@ class CircleROITool extends AnnotationTool {
+                     canvasCoordinates[1],
+                 ]);
+                 const { centerPointRadius } = this.configuration;
+-                if (!data.cachedStats[targetId] ||
+-                    data.cachedStats[targetId].areaUnit == null) {
++                const cached = data.cachedStats[targetId];
++                // 2026-12-17 已保存的圆形或球体测量首次显示时，重算旧版取样缓存。
++                const samplingVersion = this.configuration.roiSamplingVersion;
++                const needsSamplingRefresh = samplingVersion &&
++                    cached?.areaUnit != null && cached.roiSamplingVersion !== samplingVersion;
++                if (cached?.areaUnit == null || needsSamplingRefresh) {
++                    if (needsSamplingRefresh) {
++                        annotation.invalidated = true;
++                        console.debug('[TMTV ROI] 正在更新旧版取样缓存。', { tool: this.getToolName(), viewportId: viewport.id });
++                    }
+                     data.cachedStats[targetId] = {
+                         Modality: null,
+                         area: null,
+@@ -478,6 +486,7 @@ class CircleROITool extends AnnotationTool {
+                     continue;
+                 }
+                 const { dimensions, imageData, metadata, voxelManager } = image;
++                const { sampleCircleVoxels, roiSamplingVersion } = this.configuration;
+                 const handles = points.map((point) => imageData.worldToIndex(point));
+                 const calibrate = getCalibratedLengthUnitsAndScale(image, handles);
+                 const radius = CircleROITool.calculateLengthInIndex(calibrate, handles.slice(0, 2));
+@@ -506,6 +515,7 @@ class CircleROITool extends AnnotationTool {
+                 const statsArray = [namedArea, namedRadius, namedCircumference];
+                 cachedStats[targetId] = {
+                     Modality: metadata.Modality,
++                    ...(sampleCircleVoxels && { roiSamplingVersion }),
+                     area,
+                     isEmptyArea,
+                     areaUnit,
+@@ -516,11 +526,10 @@ class CircleROITool extends AnnotationTool {
+                 };
+                 const pos1Index = transformWorldToIndex(imageData, topLeftWorld);
+                 const pos2Index = transformWorldToIndex(imageData, bottomRightWorld);
+-                this.isHandleOutsideImage = !BaseTool.isInsideVolume(dimensions, [
+-                    pos1Index,
+-                    pos2Index,
+-                ]);
+-                if (!this.isHandleOutsideImage) {
++                this.isHandleOutsideImage = !BaseTool.isInsideVolume(dimensions, sampleCircleVoxels
++                    ? handles
++                    : [pos1Index, pos2Index]);
++                if (!this.isHandleOutsideImage || sampleCircleVoxels) {
+                     const iMin = Math.min(pos1Index[0], pos2Index[0]);
+                     const iMax = Math.max(pos1Index[0], pos2Index[0]);
+                     const jMin = Math.min(pos1Index[1], pos2Index[1]);
+@@ -549,12 +558,24 @@ class CircleROITool extends AnnotationTool {
+                     const modalityUnit = getPixelValueUnits(metadata.Modality, annotation.metadata.referencedImageId, pixelUnitsOptions);
+                     let pointsInShape;
+                     if (voxelManager) {
+-                        pointsInShape = voxelManager.forEach(this.configuration.statsCalculator.statsCallback, {
+-                            isInObject: (pointLPS) => pointInEllipse(ellipseObj, pointLPS, { fast: true }),
+-                            boundsIJK,
+-                            imageData,
+-                            returnPoints: this.configuration.storePointData,
+-                        });
++                        // 2026-12-17 TMTV 根据标注平面和目标体积取样，屏幕旋转不改变选中的体素。
++                        pointsInShape = sampleCircleVoxels
++                            ? sampleCircleVoxels({
++                                points,
++                                normal: annotation.metadata.viewPlaneNormal || viewport.getCamera().viewPlaneNormal,
++                                referencePlaneThickness: annotation.metadata.planeRestriction?.referencePlaneThickness,
++                                imageData,
++                                dimensions,
++                                voxelManager,
++                                onSample: this.configuration.statsCalculator.statsCallback,
++                                storePointData: this.configuration.storePointData,
++                            })
++                            : voxelManager.forEach(this.configuration.statsCalculator.statsCallback, {
++                                isInObject: (pointLPS) => pointInEllipse(ellipseObj, pointLPS, { fast: true }),
++                                boundsIJK,
++                                imageData,
++                                returnPoints: this.configuration.storePointData,
++                            });
+                     }
+                     const stats = this.configuration.statsCalculator.getStatistics();
+                     cachedStats[targetId] = {

@@ -20,8 +20,8 @@
 // 实现原理：
 //   继承 CircleROITool 以复用绘制/拖拽/编辑逻辑，
 //   仅覆盖 _calculateCachedStats 使用球体3D体素迭代：
-//     1. getSphereBoundsInfo 获取球体在IJK空间的边界框
-//     2. pointInSphere 判断每个体素是否在球体内
+//     1. 用球心和边缘手柄确定半径与 IJK 边界
+//     2. 按体素中心到球心的物理距离判断是否纳入
 //     3. BasicStatsCalculator 累积 max/min/mean/stdDev
 //     4. 体积 = (4/3)·π·r³，面积 = π·r²
 
@@ -33,31 +33,18 @@ import {
   annotation as csAnnotation,
 } from '@cornerstonejs/tools';
 import { utilities as csUtils } from '@cornerstonejs/core';
+import { getSphereVoxelSelection } from '../utils/roiVoxelSampling';
 
 const { ChangeTypes } = Enums;
 const { triggerAnnotationModified } = csAnnotation.state;
 const {
   getCalibratedLengthUnitsAndScale,
   getPixelValueUnits,
-  getSphereBoundsInfo,
   throttle,
 } = utilities;
 const { isViewportPreScaled } = utilities.viewport;
 // 注意: utilities.math.BasicStatsCalculator 是命名空间对象，需再取一层 .BasicStatsCalculator
 const BasicStatsCalculator = utilities.math.BasicStatsCalculator.BasicStatsCalculator;
-
-/**
- * 判断点是否在球体内
- * 与 @cornerstonejs/tools 内部 pointInSphere 实现一致
- */
-function pointInSphere(sphere: { center: number[]; radius: number; radius2?: number }, pointLPS: number[]): boolean {
-  const { center, radius } = sphere;
-  const radius2 = sphere.radius2 || radius * radius;
-  const dx = pointLPS[0] - center[0];
-  const dy = pointLPS[1] - center[1];
-  const dz = pointLPS[2] - center[2];
-  return dx * dx + dy * dy + dz * dz <= radius2;
-}
 
 /**
  * 球体测量统计文本生成
@@ -128,8 +115,10 @@ class SphereROITool extends CircleROITool {
 
     // 确保使用球体专用的文本生成函数
     this.configuration.getTextLines = sphereGetTextLines;
+    // 2026-12-17 标记新版球体取样，旧缓存加载后由圆形基类的渲染入口重算。
+    this.configuration.roiSamplingVersion = 1;
 
-    // [核心] 覆盖 _calculateCachedStats，使用球体3D体素迭代
+    // 2026-12-17 以球心及完整半径统计三维体素，沿用原有测量单位与面积、体积公式。
     this._calculateCachedStats = (annotation, viewport, renderingEngine, _enabledElement) => {
       if (!this.configuration.calculateStats) {
         return;
@@ -140,6 +129,7 @@ class SphereROITool extends CircleROITool {
       const wasInvalidated = annotation.invalidated;
       const { points } = data.handles;
       const { cachedStats } = data;
+      if (points?.length < 2 || !points?.[0] || !points?.[1]) return;
 
       const targetIds = Object.keys(cachedStats);
 
@@ -153,11 +143,6 @@ class SphereROITool extends CircleROITool {
         }
 
         const { dimensions, imageData, metadata, voxelManager } = image;
-
-        // 使用 getSphereBoundsInfo 计算球体3D边界（用于体素迭代）
-        // points[0] = 球心, points[1] = 边缘点（均为world坐标）
-        const sphereBounds = getSphereBoundsInfo(points, imageData);
-        const { boundsIJK, centerWorld, radiusWorld } = sphereBounds;
 
         // 校准单位计算 - 与 CircleROITool 完全一致的方式计算半径
         // handles 是索引空间坐标，calculateLengthInIndex 将索引距离转换为校准后的mm
@@ -190,15 +175,10 @@ class SphereROITool extends CircleROITool {
           pixelUnitsOptions
         );
 
-        // 球体对象用于 pointInSphere 判断
-        const sphereObj = {
-          center: centerWorld,
-          radius: radiusWorld,
-        };
-
         // 初始化 cachedStats 基础字段
         cachedStats[targetId] = {
           Modality: metadata.Modality,
+          roiSamplingVersion: this.configuration.roiSamplingVersion,
           radius: calibratedRadius,
           radiusUnit: unit,
           area,
@@ -215,12 +195,12 @@ class SphereROITool extends CircleROITool {
         };
 
         // 如果手柄不在体积外，进行3D体素迭代统计
-        if (!this.isHandleOutsideImage && voxelManager) {
-          voxelManager.forEach(
+        const selection = getSphereVoxelSelection(points, imageData, dimensions);
+        if (!this.isHandleOutsideImage && voxelManager && selection) {
+          const pointsInShape = voxelManager.forEach(
             this.configuration.statsCalculator.statsCallback,
             {
-              isInObject: (pointLPS: number[]) => pointInSphere(sphereObj, pointLPS),
-              boundsIJK,
+              ...selection,
               imageData,
               returnPoints: this.configuration.storePointData,
             }
@@ -235,6 +215,7 @@ class SphereROITool extends CircleROITool {
             max: stats.max?.value,
             min: stats.min?.value,
             stdDev: stats.stdDev?.value,
+              pointsInShape,
             statsArray: stats.array,
           };
         }
