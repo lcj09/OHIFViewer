@@ -152,7 +152,7 @@ function ColormapMenu({ commandsManager, servicesManager, ...props }) {
     };
   }, [refreshCurrentColormap, viewportGridService]);
 
-  /** 2026-12-09 功能说明：切换 HotMetal 风格时保留同一透明度，便于对照 PET 色表。 */
+  /** 2026-12-18 功能说明：独立 PET/MIP 使用全强度伪彩色，融合图层沿用原透明度策略。 */
   const handleSelectColormap = colormapName => {
     setIsMenuOpen(false);
 
@@ -181,6 +181,10 @@ function ColormapMenu({ commandsManager, servicesManager, ...props }) {
         return;
       }
 
+      const toolGroupId = cornerstoneViewportService
+        .getViewportInfo(activeViewportId)
+        ?.getToolGroupId();
+      const isStandalonePET = toolGroupId === 'ptToolGroup' || toolGroupId === 'mipToolGroup';
       const previousColormap = viewport.getProperties(ptVolumeId)?.colormap?.name;
       const keepOpacity =
         colormapName === HOT_METAL_STYLE_NAME || previousColormap === HOT_METAL_STYLE_NAME;
@@ -188,7 +192,8 @@ function ColormapMenu({ commandsManager, servicesManager, ...props }) {
         {
           colormap: {
             name: colormapName,
-            ...(!keepOpacity && {
+            ...(isStandalonePET && { opacity: 1 }),
+            ...(!isStandalonePET && !keepOpacity && {
               opacity: [
                 { value: 0, opacity: 0 },
                 { value: 0.05, opacity: 0.88 },
@@ -197,7 +202,9 @@ function ColormapMenu({ commandsManager, servicesManager, ...props }) {
             }),
           },
         },
-        ptVolumeId
+        ptVolumeId,
+        // 切片与 MIP 同步色表时，等透明度更新后的 COLORMAP_MODIFIED 再广播。
+        isStandalonePET
       );
 
       viewport.render();
