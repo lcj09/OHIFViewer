@@ -430,6 +430,15 @@ function modeFactory({ modeConfiguration }) {
         'viewportOverlay.fontSize': 'text-xs leading-4',
         // [2026-08-20 新增] TMTV模式顶部叠加层上移，消除顶部留白（默认 .overlay-top 为 2.15rem）
         'viewportOverlay.topOffset': '0',
+        // 2026-12-18 功能说明：TMTV 视口有图像数据时显示左下角缩放值。
+        'viewportOverlay.bottomLeft': {
+          $filter: {
+            match: { id: 'ZoomLevel' },
+            $merge: {
+              condition: ({ viewportData }) => Boolean(viewportData?.data?.length),
+            },
+          },
+        },
         // 2026-08-31 功能说明：将对比模式当前检查切换注入顶部患者信息栏，避免挤占主工具栏和右侧分割面板。
         'tmtv.comparisonSideSelector': {
           $set: ComparisonSideSelector,

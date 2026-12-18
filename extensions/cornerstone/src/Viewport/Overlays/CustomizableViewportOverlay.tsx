@@ -146,33 +146,33 @@ function CustomizableViewportOverlay({
       eventTarget.removeEventListener(csToolsEnums.Events.ANNOTATION_MODIFIED, annotationModified);
     };
   }, [annotationModified]);
-  /**
-   * Updating the scale when the viewport changes its zoom
-   */
+  /** 2026-12-18 功能说明：图像数据就绪时读取缩放值，相机缩放变化时继续更新。 */
   useEffect(() => {
-    const updateScale = eventDetail => {
-      const { previousCamera, camera } = eventDetail.detail;
-
-      if (
-        previousCamera.parallelScale !== camera.parallelScale ||
-        previousCamera.scale !== camera.scale
-      ) {
-        const viewport = cornerstoneViewportService.getCornerstoneViewport(viewportId);
-
-        if (!viewport) {
-          return;
-        }
-
-        const scale = viewport.getZoom();
-
-        setScale(scale);
+    const updateScale = () => {
+      const zoom = cornerstoneViewportService.getCornerstoneViewport(viewportId)?.getZoom?.();
+      if (typeof zoom === 'number' && Number.isFinite(zoom) && zoom > 0) {
+        setScale(zoom);
       }
     };
 
-    element.addEventListener(Enums.Events.CAMERA_MODIFIED, updateScale);
+    const onCameraModified = event => {
+      const { previousCamera, camera } = event.detail ?? {};
+      if (
+        previousCamera &&
+        camera &&
+        (previousCamera.parallelScale !== camera.parallelScale || previousCamera.scale !== camera.scale)
+      ) {
+        updateScale();
+      }
+    };
+
+    element.addEventListener(Enums.Events.CAMERA_MODIFIED, onCameraModified);
+    if (viewportData?.data?.length) {
+      updateScale();
+    }
 
     return () => {
-      element.removeEventListener(Enums.Events.CAMERA_MODIFIED, updateScale);
+      element.removeEventListener(Enums.Events.CAMERA_MODIFIED, onCameraModified);
     };
   }, [viewportId, viewportData, cornerstoneViewportService, element]);
 
@@ -232,6 +232,7 @@ function CustomizableViewportOverlay({
     (customization, keyPrefix) => {
       const props = {
         ...displaySetProps,
+        viewportData,
         formatters: { formatDate: formatDICOMDate },
         voi,
         scale,
