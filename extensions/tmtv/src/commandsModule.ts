@@ -1371,7 +1371,6 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
             viewport.resetProperties?.();
             viewport.setProperties({ invert: true });
           }
-          viewport.render();
           // ── MIP视口重置 ──
           // 重置相机 + 恢复slabThickness（resetCamera不会恢复slabThickness）
           // 同时恢复自定义SUV窗宽窗位和反色状态
@@ -1388,7 +1387,6 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
           } else {
             viewport.setProperties({ invert: true });
           }
-          viewport.render();
           // ── Fusion视口重置 ──
           // 先调用resetProperties重置CT和PT的所有属性
           // 然后单独恢复PT volume的VOI和序列默认色表
@@ -1424,13 +1422,11 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
           ) {
             viewport.setProperties({ voiRange: { lower: ctRange[0], upper: ctRange[1] } }, ctVolumeId);
           }
-          viewport.render();
           // ── 其他视口（CT等）──
           // 使用默认重置行为
         } else {
           viewport.resetProperties?.();
           resetTMTVCamera(viewport);
-          viewport.render();
         }
       });
     },
