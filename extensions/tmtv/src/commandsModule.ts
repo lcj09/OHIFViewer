@@ -21,6 +21,7 @@ import resetComparisonViewports from './utils/resetComparisonViewports';
 import { getDefaultPetSuvVoiRange } from './utils/defaultPetVoiRange';
 import getDefaultFusionColormap from './utils/getDefaultFusionColormap';
 import resetTMTVCamera from './utils/resetTMTVCamera';
+import resetTMTVCrosshairViewports from './utils/resetTMTVCrosshairViewports';
 import {
   clearTMTVMeasurements,
   getAnnotationStudyUID,
@@ -1354,71 +1355,84 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
       const toolGroupId = viewportInfo.getToolGroupId();
       const ptVOI = _getPTVOIRange();
 
-      // ── PT视口重置 ──
-      // 只重置相机，不调用resetProperties（避免VOI被重置为错误的默认值）
-      // 手动恢复自定义SUV窗宽窗位和反色状态
-      if (toolGroupId === 'ptToolGroup') {
-        // 2026-09-01 功能说明：重置必须回到加载初始视野，不能恢复操作前的旧缩放。
-        resetTMTVCamera(viewport);
-        if (ptVOI) {
+      resetTMTVCrosshairViewports(servicesManager, viewport, () => {
+        // ── PT视口重置 ──
+        // 只重置相机，不调用resetProperties（避免VOI被重置为错误的默认值）
+        // 手动恢复自定义SUV窗宽窗位和反色状态
+        if (toolGroupId === 'ptToolGroup') {
+          // 2026-09-01 功能说明：重置必须回到加载初始视野，不能恢复操作前的旧缩放。
+          resetTMTVCamera(viewport);
+          if (ptVOI) {
+            viewport.setProperties({
+              voiRange: ptVOI,
+              invert: true,
+            });
+          } else {
+            viewport.resetProperties?.();
+            viewport.setProperties({ invert: true });
+          }
+          viewport.render();
+          // ── MIP视口重置 ──
+          // 重置相机 + 恢复slabThickness（resetCamera不会恢复slabThickness）
+          // 同时恢复自定义SUV窗宽窗位和反色状态
+        } else if (toolGroupId === 'mipToolGroup') {
+          resetTMTVCamera(viewport);
           viewport.setProperties({
-            voiRange: ptVOI,
-            invert: true,
+            slabThickness: 500,
           });
+          if (ptVOI) {
+            viewport.setProperties({
+              voiRange: ptVOI,
+              invert: true,
+            });
+          } else {
+            viewport.setProperties({ invert: true });
+          }
+          viewport.render();
+          // ── Fusion视口重置 ──
+          // 先调用resetProperties重置CT和PT的所有属性
+          // 然后单独恢复PT volume的VOI和序列默认色表
+          // 注意：setProperties必须指定volumeId，否则会影响CT volume
+        } else if (toolGroupId === 'fusionToolGroup') {
+          viewport.resetProperties?.();
+          resetTMTVCamera(viewport);
+          const ctActor = viewport.getDefaultActor?.();
+          const ctVolumeId = ctActor?.referencedId ?? ctActor?.uid;
+          const ctRange = (ctActor?.actor as cs.Types.VolumeActor | undefined)
+            ?.getProperty?.()
+            ?.getRGBTransferFunction?.(0)
+            ?.getMappingRange();
+          const ptVolumeId = _getPTVolumeId(viewport);
+          if (ptVolumeId) {
+            const imageId = cs.cache.getVolume(ptVolumeId)?.imageIds?.[0];
+            const instance = imageId ? metadataProvider.get('instance', imageId) : undefined;
+            viewport.setProperties(
+              {
+                ...(ptVOI && { voiRange: ptVOI }),
+                colormap: getDefaultFusionColormap(instance),
+              },
+              ptVolumeId
+            );
+          }
+          // 2026-12-18 功能说明：最后刷新主 CT 图层窗位，避免角标停留在 PET 窗位。
+          if (
+            ctVolumeId &&
+            ctRange &&
+            Number.isFinite(ctRange[0]) &&
+            Number.isFinite(ctRange[1]) &&
+            ctRange[1] > ctRange[0]
+          ) {
+            viewport.setProperties({ voiRange: { lower: ctRange[0], upper: ctRange[1] } }, ctVolumeId);
+          }
+          viewport.render();
+          // ── 其他视口（CT等）──
+          // 使用默认重置行为
         } else {
           viewport.resetProperties?.();
-          viewport.setProperties({ invert: true });
+          resetTMTVCamera(viewport);
+          viewport.render();
         }
-        viewport.render();
-        // ── MIP视口重置 ──
-        // 重置相机 + 恢复slabThickness（resetCamera不会恢复slabThickness）
-        // 同时恢复自定义SUV窗宽窗位和反色状态
-      } else if (toolGroupId === 'mipToolGroup') {
-        resetTMTVCamera(viewport);
-        viewport.setProperties({
-          slabThickness: 500,
-        });
-        if (ptVOI) {
-          viewport.setProperties({
-            voiRange: ptVOI,
-            invert: true,
-          });
-        } else {
-          viewport.setProperties({ invert: true });
-        }
-        viewport.render();
-        // ── Fusion视口重置 ──
-        // 先调用resetProperties重置CT和PT的所有属性
-        // 然后单独恢复PT volume的VOI和序列默认色表
-        // 注意：setProperties必须指定volumeId，否则会影响CT volume
-      } else if (toolGroupId === 'fusionToolGroup') {
-        viewport.resetProperties?.();
-        resetTMTVCamera(viewport);
-        const ptVolumeId = _getPTVolumeId(viewport);
-        if (ptVolumeId) {
-          const imageId = cs.cache.getVolume(ptVolumeId)?.imageIds?.[0];
-          const instance = imageId ? metadataProvider.get('instance', imageId) : undefined;
-          viewport.setProperties(
-            {
-              ...(ptVOI && { voiRange: ptVOI }),
-              colormap: getDefaultFusionColormap(instance),
-            },
-            ptVolumeId
-          );
-        }
-        viewport.render();
-        // ── 其他视口（CT等）──
-        // 使用默认重置行为
-      } else {
-        viewport.resetProperties?.();
-        resetTMTVCamera(viewport);
-        viewport.render();
-      }
-
-      // [2026-08-11 新增] 重置十字线/单切线旋转角度
-      // 在视口重置完成后，调用 TMTVCrosshairService 重置所有旋转角度，
-      // 确保十字线和单切线回到初始状态（0度，不旋转）
-      tmtvCrosshairService.resetRotationAngles();
+      });
     },
     // ============================================================================
     // [2026-05-22 新增] 重置融合微调偏移
