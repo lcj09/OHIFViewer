@@ -11,6 +11,7 @@ import type { Types } from '@cornerstonejs/core';
 import { SynchronizerManager } from '@cornerstonejs/tools';
 import type { StackScrollTool } from '@cornerstonejs/tools';
 import type CornerstoneViewportService from '../../../cornerstone/src/services/ViewportService/CornerstoneViewportService';
+import { TMTV_SAME_STUDY_CAMERA_TYPE } from './createTMTVSameStudyCameraSynchronizer';
 
 type ScrollViewportService = Pick<
   CornerstoneViewportService,
@@ -31,7 +32,7 @@ type ScrollIntent = {
   frames: Frame[];
 };
 
-/** 2026-11-30 功能说明：按实际相机同步关系检查滚动后可见的 CT/PET 源切片。 */
+/** 2026-12-21 功能说明：预取普通布局方位同步组中滚动后可见的 CT/PET 源切片。 */
 function getPendingFrames(
   service: ScrollViewportService,
   viewport: VolumeViewport,
@@ -41,7 +42,12 @@ function getPendingFrames(
   const viewports = new Set([viewport]);
   for (const group of service.getViewportInfo(viewport.id)?.getSyncGroups() ?? []) {
     const type = typeof group === 'string' ? group : group.type;
-    if (type?.toLowerCase() !== 'cameraposition') continue;
+    const syncsSourceSlices =
+      type?.toLowerCase() === 'cameraposition' ||
+      (type === TMTV_SAME_STUDY_CAMERA_TYPE &&
+        typeof group !== 'string' &&
+        group.options?.syncScaleWhenZoomSyncOff === true);
+    if (!syncsSourceSlices) continue;
     const syncId = typeof group === 'string' ? group : (group.id ?? group.type);
     const sync = SynchronizerManager.getSynchronizer(syncId);
     if (sync?.isDisabled() || !sync?.hasSourceViewport(viewport.renderingEngineId, viewport.id)) {

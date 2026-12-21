@@ -1,9 +1,12 @@
-// Common sync group configurations
+import { TMTV_SAME_STUDY_CAMERA_TYPE } from './createTMTVSameStudyCameraSynchronizer';
+
+/** 2026-12-21 功能说明：普通布局启用同步缩放时，相机定位同步不再复制缩放值。 */
 const cameraPositionSync = (id: string) => ({
-  type: 'cameraPosition',
+  type: TMTV_SAME_STUDY_CAMERA_TYPE,
   id,
   source: true,
   target: true,
+  options: { syncScaleWhenZoomSyncOff: true },
 });
 
 const hydrateSegSync = {

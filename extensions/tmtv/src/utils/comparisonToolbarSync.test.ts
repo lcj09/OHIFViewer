@@ -494,4 +494,34 @@ describe('comparison toolbar camera and zoom combinations', () => {
 
     expect(targetViewport.setCamera).not.toHaveBeenCalled();
   });
+
+  it.each([true, false])('handles both drag directions in the ordinary layout with zoom sync=%s', zoomSync => {
+    settings.zoomSync = zoomSync;
+    const to = { ...target, viewportId: 'baselinePTAxial' };
+    const sourceViewport = viewports.get(source.viewportId);
+    const targetViewport = viewports.get(to.viewportId);
+    targetViewport.initialCamera.parallelScale = 300;
+    targetViewport.setCamera({ parallelScale: 300 });
+    targetViewport.setCamera.mockClear();
+
+    for (const parallelScale of [120, 135]) {
+      const previousCamera = sourceViewport.getCamera();
+      sourceViewport.setCamera({ parallelScale });
+      const event = { detail: { previousCamera, camera: sourceViewport.getCamera() } };
+      syncTMTVSameStudyCamera(null, source, to, event, {
+        servicesManager,
+        syncScaleWhenZoomSyncOff: true,
+      });
+
+      if (zoomSync) {
+        expect(targetViewport.setCamera).not.toHaveBeenCalled();
+        syncTMTVZoom(null, source, to, event, { servicesManager });
+      }
+      expect(sourceViewport.getCamera().parallelScale).toBe(parallelScale);
+      expect(targetViewport.getCamera().parallelScale).toBe(
+        zoomSync ? parallelScale * 2 : parallelScale
+      );
+      targetViewport.setCamera.mockClear();
+    }
+  });
 });

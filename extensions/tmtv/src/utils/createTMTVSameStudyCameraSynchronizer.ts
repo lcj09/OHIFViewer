@@ -6,13 +6,35 @@ export const TMTV_SAME_STUDY_CAMERA_TYPE = 'tmtvsamestudycamera';
 const validPoint = point => point?.length === 3 && Array.from(point).every(Number.isFinite);
 
 /**
- * 2026-09-01 功能说明：同步同一次检查的定位、方位和翻转，但不复制 parallelScale。
- * 缩放由独立缩放同步器负责，避免滚轮翻页时相机同步与缩放同步重复放大。
+ * 2026-12-21 功能说明：独立缩放同步启用时只传播相机方向和位置，避免两组相机事件互相覆盖。
+ * 普通布局在关闭独立缩放同步时仍沿用原来的完整相机同步。
  */
-export function syncTMTVSameStudyCamera(_sync, source, target, event, { servicesManager } = {}) {
+export function syncTMTVSameStudyCamera(
+  _sync,
+  _source,
+  target,
+  event,
+  { servicesManager, syncScaleWhenZoomSyncOff = false }: {
+    servicesManager?: any;
+    syncScaleWhenZoomSyncOff?: boolean;
+  } = {}
+) {
   const camera = event?.detail?.camera;
+  const { cornerstoneViewportService, customizationService } = servicesManager?.services || {};
+  const targetViewport = cornerstoneViewportService?.getCornerstoneViewport?.(target?.viewportId);
+  if (!camera || !targetViewport) return;
+
+  if (
+    syncScaleWhenZoomSyncOff &&
+    customizationService?.getCustomization('syncSettings')?.zoomSync !== true
+  ) {
+    targetViewport.setCamera(camera);
+    targetViewport.render?.();
+    return;
+  }
+
   const previous = event?.detail?.previousCamera;
-  if (!camera || !previous) {
+  if (!previous) {
     return;
   }
 
@@ -37,10 +59,8 @@ export function syncTMTVSameStudyCamera(_sync, source, target, event, { services
     return;
   }
 
-  const viewportService = servicesManager?.services?.cornerstoneViewportService;
-  const targetViewport = viewportService?.getCornerstoneViewport?.(target?.viewportId);
-  const current = targetViewport?.getCamera?.();
-  if (!targetViewport || !validPoint(current?.focalPoint) || !validPoint(current?.position)) {
+  const current = targetViewport.getCamera?.();
+  if (!validPoint(current?.focalPoint) || !validPoint(current?.position)) {
     return;
   }
 

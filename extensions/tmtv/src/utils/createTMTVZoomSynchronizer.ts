@@ -53,7 +53,7 @@ export function syncTMTVZoom(_sync, source, target, event, { servicesManager } =
     return;
   }
 
-  // 使用绝对归一化 zoom，确保 cameraPosition 与缩放同步器先后触发时结果仍幂等。
+  // 使用绝对归一化 zoom，使不同初始视野的视口保持相同放大倍数。
   const sourceZoom = sourceInitialScale / currentScale;
   const nextScale = targetInitialScale / sourceZoom;
   const targetTolerance = Math.max(1, Math.abs(targetScale)) * Number.EPSILON * 16;
