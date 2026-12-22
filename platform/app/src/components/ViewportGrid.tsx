@@ -216,7 +216,10 @@ function ViewerViewportGrid(props: withAppTypes) {
         }
 
         if (event && (appConfig?.activateViewportBeforeInteraction ?? true)) {
-          event.preventDefault();
+          // 2026-12-22 功能说明：React 滚轮监听为 passive，影像上的滚轮默认行为由 Cornerstone 处理。
+          if (event.type !== 'wheel' && event.cancelable) {
+            event.preventDefault();
+          }
           event.stopPropagation();
         }
 
