@@ -1811,9 +1811,9 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
           if (!image) throw new Error('未生成有效的 JPG 截图。');
 
           const sendConfig = customizationService.getCustomization('tmtv.reportSend') as
-            | { port?: number }
+            | { host?: string; port?: number }
             | undefined;
-          await sendTMTVPrintImage(image, identifiers, signal, sendConfig?.port);
+          await sendTMTVPrintImage(image, identifiers, signal, sendConfig);
           if (signal.aborted) return;
 
           uiNotificationService.show({

@@ -11,8 +11,9 @@ window.config = {
     'tmtv.loadingProgress': {
       mode: 'off',
     },
-    // 2026-12-14 功能说明：发送报告的本机端口需与 C# 接收端的 Port 一致。
+    // 2026-12-21 功能说明：发送报告的地址和端口需与接收端一致。同机可用 127.0.0.1。
     'tmtv.reportSend': {
+      host: '192.168.103.88',
       port: 8029,
     },
     // TMTV模式图像上传服务地址
