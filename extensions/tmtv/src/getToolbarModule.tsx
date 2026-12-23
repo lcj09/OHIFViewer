@@ -9,11 +9,30 @@ import SuvThresholdMenu from './Toolbar/SuvThresholdMenu';
 import WindowLevelMenu from './Toolbar/WindowLevelMenu';
 import tmtvCrosshairService from './services/TMTVCrosshairService';
 import crosshairDisplayService from './services/CrosshairDisplayService';
+import { toolGroupIds } from '../../../modes/tmtv/src/initToolGroups';
 
 // 2026-04-28 - TMTV专用toolbar模块
 // 注意：必须使用工厂函数模式，接收 commandsManager 和 servicesManager
 export default function getToolbarModule({ commandsManager, servicesManager }) {
   return [
+    {
+      name: 'evaluate.tmtvMIPLocation',
+      // 2026-12-23 功能说明：根据当前布局和 MIP 左键绑定显示定位状态，允许从 CT/PET 视口切回定位。
+      evaluate: ({ button }) => {
+        const { toolGroupService, toolbarService, viewportGridService } = servicesManager.services;
+        const group = toolGroupService.getToolGroup(toolGroupIds.MIP);
+        const toolName = toolbarService.getToolNameForButton(button);
+        const viewports: AppTypes.ViewportGrid.Viewports = viewportGridService.getState().viewports;
+        const hasMIP = Array.from(viewports.values()).some(
+          viewport => viewport.viewportOptions?.toolGroupId === toolGroupIds.MIP
+        );
+        const disabled = !hasMIP || !group?.hasTool(toolName);
+        return {
+          disabled,
+          isActive: !disabled && group.getActivePrimaryMouseButtonTool() === toolName,
+        };
+      },
+    },
     {
       name: 'tmtv.RectangleROIThresholdOptions',
       defaultComponent: RectangleROIOptions,

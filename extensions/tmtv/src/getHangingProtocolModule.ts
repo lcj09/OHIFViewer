@@ -14,8 +14,7 @@ import {
   tmtvLoadingProgressMode,
 } from './utils/hpViewports';
 import buildCompareSyncGroups from './utils/comparisonSyncGroups';
-
-const tmtvCompareProtocolId = '@ohif/extension-tmtv.hangingProtocolModule.ptCTCompare';
+import { COMPARISON_LAYOUTS, TMTV_COMPARE_PROTOCOL_ID } from './utils/comparisonLayouts';
 
 const studyIndexMatchingRule = (studyInstanceUIDsIndex: number) => ({
   attribute: 'studyInstanceUIDsIndex',
@@ -216,32 +215,47 @@ const followupMIPCompare = createCompareVolumeViewport({
  *   └──────────────┴──────────────┴──────────────┴──────────────┘
  * 左两列=Baseline（CT/PT/Fusion/MIP），右两列=Follow-up（CT/PT/Fusion/MIP）。
  */
-const compareStage2x4: AppTypes.HangingProtocol.ProtocolStage = {
-  name: 'TMTV Compare 2x4',
-  id: 'tmtv-comparison-2x4',
-  stageActivation: {
-    enabled: {
-      minViewportsMatched: 8,
-    },
-  },
-  viewportStructure: {
-    layoutType: 'grid',
-    properties: {
-      rows: 2,
-      columns: 4,
-    },
-  },
-  viewports: [
-    baselineCTCompare,
-    baselinePTCompare,
-    followupCTCompare,
-    followupPTCompare,
-    baselineFusionCompare,
-    baselineMIPCompare,
-    followupFusionCompare,
-    followupMIPCompare,
-  ],
-};
+/** 2026-12-22 功能说明：切换对比布局时保留视口 ID 和检查侧绑定，MIP 保持矢状位。 */
+const compareStages: AppTypes.HangingProtocol.ProtocolStage[] = COMPARISON_LAYOUTS.map(
+  ({ id, title, orientation, rows, columns }) => {
+    const viewports =
+      columns === 2
+        ? [
+            baselineCTCompare,
+            followupCTCompare,
+            baselinePTCompare,
+            followupPTCompare,
+            baselineFusionCompare,
+            followupFusionCompare,
+            baselineMIPCompare,
+            followupMIPCompare,
+          ]
+        : [
+            baselineCTCompare,
+            baselinePTCompare,
+            followupCTCompare,
+            followupPTCompare,
+            baselineFusionCompare,
+            baselineMIPCompare,
+            followupFusionCompare,
+            followupMIPCompare,
+          ];
+    return {
+      id,
+      name: title,
+      stageActivation: { enabled: { minViewportsMatched: viewports.length } },
+      viewportStructure: { layoutType: 'grid', properties: { rows, columns } },
+      viewports: viewports.map(viewport => ({
+        ...viewport,
+        viewportOptions: {
+          ...viewport.viewportOptions,
+          orientation:
+            viewport.viewportOptions.toolGroupId === 'mipToolGroup' ? 'sagittal' : orientation,
+        },
+      })),
+    };
+  }
+);
 
 /**
  * represents a 3x4 viewport layout configuration. The layout displays CT axial, sagittal, and coronal
@@ -713,7 +727,7 @@ const ptCT: AppTypes.HangingProtocol.Protocol = {
  * [2026-08-28 功能] TMTV 两次检查对比协议，复用 basic hpCompare 的 studyInstanceUIDsIndex 分流思路。
  */
 const ptCTCompare: AppTypes.HangingProtocol.Protocol = {
-  id: tmtvCompareProtocolId,
+  id: TMTV_COMPARE_PROTOCOL_ID,
   locked: true,
   name: 'TMTV Compare',
   description: 'Compare two PET/CT studies in TMTV',
@@ -743,7 +757,7 @@ const ptCTCompare: AppTypes.HangingProtocol.Protocol = {
     followupCTDisplaySet: createStudyModalitySelector(1, 'CT'),
     followupPTDisplaySet: createStudyModalitySelector(1, 'PT'),
   },
-  stages: [compareStage2x4],
+  stages: compareStages,
 };
 
 function getHangingProtocolModule() {

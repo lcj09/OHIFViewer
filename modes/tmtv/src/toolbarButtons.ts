@@ -353,6 +353,22 @@ const toolbarButtons = [
     },
   },
   {
+    // 2026-12-23 功能说明：把 MIP 左键切回点击定位，保留相机和窗宽窗位。
+    id: 'MIPJumpToClickTool',
+    uiType: 'ohif.toolButton',
+    props: {
+      type: 'tool',
+      icon: 'tool-point',
+      label: '定位',
+      tooltip: '点击 MIP 图像跳转到对应切片',
+      commands: {
+        commandName: 'setToolActiveToolbar',
+        commandOptions: { toolGroupIds: [toolGroupIds.MIP] },
+      },
+      evaluate: 'evaluate.tmtvMIPLocation',
+    },
+  },
+  {
     id: 'Crosshairs',
     uiType: 'ohif.toolButton',
     props: {

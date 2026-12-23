@@ -4,6 +4,7 @@ import PropTypes from 'prop-types';
 import { CommandsManager } from '@ohif/core';
 import { LayoutSelector } from '@ohif/ui-next';
 import { useTranslation } from 'react-i18next';
+import { COMPARISON_LAYOUTS, TMTV_COMPARE_PROTOCOL_ID } from '../utils/comparisonLayouts';
 
 /**
  * TMTV 模式专用布局选择器组件
@@ -15,7 +16,7 @@ function TmtvLayoutSelectorWithServices({ commandsManager, servicesManager, ...p
   const [activeProtocolId, setActiveProtocolId] = useState('');
   const [activeStageId, setActiveStageId] = useState('');
 
-  // 2026-12-08 订阅当前挂片协议及阶段，用于高亮活动布局预设
+  // 2026-12-22 功能说明：监听新布局和缓存恢复，显示当前协议可用的预设及高亮状态。
   useEffect(() => {
     if (!servicesManager) {
       return;
@@ -27,25 +28,19 @@ function TmtvLayoutSelectorWithServices({ commandsManager, servicesManager, ...p
     }
 
     const updateActiveProtocol = () => {
-      const protocol = hangingProtocolService.getProtocol?.();
+      const { protocol, stage } = hangingProtocolService.getActiveProtocol();
       setActiveProtocolId(protocol?.id || '');
-      const currentStage = hangingProtocolService._getCurrentStageModel?.();
-      setActiveStageId(currentStage?.id || '');
+      setActiveStageId(stage?.id || '');
     };
 
     updateActiveProtocol();
 
-    const subscription = hangingProtocolService.subscribe?.(
-      hangingProtocolService.EVENTS.PROTOCOL_CHANGED,
-      updateActiveProtocol
+    const subscriptions = ['PROTOCOL_CHANGED', 'PROTOCOL_RESTORED'].map(event =>
+      hangingProtocolService.subscribe(hangingProtocolService.EVENTS[event], updateActiveProtocol)
     );
 
     return () => {
-      try {
-        subscription?.unsubscribe?.();
-      } catch {
-        // ignore cleanup errors
-      }
+      subscriptions.forEach(subscription => subscription.unsubscribe());
     };
   }, [servicesManager]);
 
@@ -165,13 +160,29 @@ function TmtvLayoutSelectorWithServices({ commandsManager, servicesManager, ...p
     },
   ];
 
-  // 2026-04-28 - 布局选择处理函数
+  const isComparison = activeProtocolId === TMTV_COMPARE_PROTOCOL_ID;
+  const presets = isComparison
+    ? COMPARISON_LAYOUTS.map(({ id, title, columns }) => ({
+        title,
+        icon: columns === 2 ? 'layout-common-2x2' : 'layout-common-2x3',
+        commandOptions: { protocolId: TMTV_COMPARE_PROTOCOL_ID, stageId: id },
+        disabled: false,
+        isPreset: true,
+        isActive: activeStageId === id,
+      }))
+    : tmtvPresets;
+
+  // 2026-12-22 功能说明：按点击时的实际协议约束布局命令，避免菜单滞后时切错检查模式。
   const handleSelectionChange = useCallback(
     (commandOptions, isPreset) => {
-      console.log('TMTV Layout selection:', commandOptions, 'isPreset:', isPreset);
-
-      if (!commandsManager) {
-        console.error('CommandsManager is undefined');
+      if (!commandsManager || !commandOptions) return;
+      const protocolId = servicesManager?.services?.hangingProtocolService?.getState()?.protocolId;
+      const comparisonActive = protocolId === TMTV_COMPARE_PROTOCOL_ID;
+      if (comparisonActive !== (commandOptions.protocolId === TMTV_COMPARE_PROTOCOL_ID)) return;
+      if (
+        comparisonActive &&
+        !COMPARISON_LAYOUTS.some(({ id }) => id === commandOptions.stageId)
+      ) {
         return;
       }
 
@@ -181,6 +192,7 @@ function TmtvLayoutSelectorWithServices({ commandsManager, servicesManager, ...p
           commandsManager.run('setHangingProtocol', {
             protocolId: commandOptions.protocolId,
             stageId: commandOptions.stageId,
+            restoreCachedLayout: !comparisonActive,
           });
         } else {
           // 自定义布局选择 - 设置视图网格
@@ -193,7 +205,7 @@ function TmtvLayoutSelectorWithServices({ commandsManager, servicesManager, ...p
         console.error('Error executing layout command:', error);
       }
     },
-    [commandsManager]
+    [commandsManager, servicesManager]
   );
 
   return (
@@ -212,8 +224,8 @@ function TmtvLayoutSelectorWithServices({ commandsManager, servicesManager, ...p
         <LayoutSelector.Content>
           {/* TMTV专用布局预设区域 */}
           <div className="bg-popover flex w-48 flex-col gap-2.5 rounded-lg p-2">
-            <LayoutSelector.PresetSection title={t('PET/CT Layouts')}>
-              {tmtvPresets.map((preset, index) => (
+            <LayoutSelector.PresetSection title={isComparison ? 'Comparison Layouts' : t('PET/CT Layouts')}>
+              {presets.map((preset, index) => (
                 <LayoutSelector.Preset
                   key={`tmtv-preset-${index}`}
                   title={preset.title}

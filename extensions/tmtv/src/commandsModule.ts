@@ -44,6 +44,7 @@ import addSegmentationRepresentationPreservingCamera from './utils/addSegmentati
 import isLabelmapImageCacheComplete from './utils/isLabelmapImageCacheComplete';
 import { sendTMTVPrintImage, runTMTVPrintOperation } from './utils/tmtvPrintOperation';
 import zoomTMTVPrintAxialViewports from './utils/zoomTMTVPrintAxialViewports';
+import restoreIdleMIPLocation from './utils/restoreIdleMIPLocation';
 
 const { SegmentationRepresentations } = Enums;
 const { formatPN } = utils;
@@ -1644,6 +1645,8 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
         // setToolActiveToolbar 会自动停用前一个激活的工具，实现互斥
         actions.setNativeCrosshairsVisibility({ visible: newVisible });
       }
+
+      if (!newVisible) restoreIdleMIPLocation(toolGroupService);
 
       // 刷新工具栏状态，使 Crosshairs 按钮的 isActive 更新（蓝色背景）
       // evaluate.tmtvCrosshair 依赖 tmtvCrosshairService.getVisible()

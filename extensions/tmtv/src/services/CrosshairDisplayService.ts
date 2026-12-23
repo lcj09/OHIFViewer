@@ -30,6 +30,7 @@
 //   crosshairDisplayService.getMode();  // 查询当前模式
 
 import tmtvCrosshairService from './TMTVCrosshairService';
+import restoreIdleMIPLocation from '../utils/restoreIdleMIPLocation';
 
 type CrosshairMode = 'normal' | 'singleLineRotate';
 
@@ -78,14 +79,12 @@ class CrosshairDisplayService {
     this._update();
   }
 
-  /**
-   * [2026-08-06] 禁用十字线显示
-   */
+  /** 2026-12-23 功能说明：关闭十字线后，恢复空闲 MIP 左键的点击定位。 */
   disable(): void {
     this.state.visible = false;
     // [2026-08-06] 重置 TMTVCrosshairService 模式为 normal
     tmtvCrosshairService.setMode('normal');
-    this._update();
+    this._update(true);
   }
 
   /**
@@ -145,7 +144,7 @@ class CrosshairDisplayService {
    *   - 单个 viewport/toolGroup 操作失败不影响其他
    *   - 异常时打印警告日志
    */
-  private _update(): void {
+  private _update(restoreMIPLocation = false): void {
     if (!this.initialized || !this.servicesManager) {
       console.warn('[CrosshairDisplayService] 服务未初始化，请先调用 init()');
       return;
@@ -185,6 +184,8 @@ class CrosshairDisplayService {
         tmtvCrosshairService.setVisible(this.state.visible);
         this._setLegacyCrosshairVisible(this.state.visible, toolGroupService);
       }
+
+      if (restoreMIPLocation) restoreIdleMIPLocation(toolGroupService);
 
       // 刷新工具栏，同步按钮 isActive 状态
       const { activeViewportId } = viewportGridService.getState();

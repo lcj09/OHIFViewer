@@ -12,6 +12,7 @@ import fitComparisonViewports, {
   reconcileComparisonViewportScales,
 } from '../utils/fitComparisonViewports';
 import { COMPARISON_VIEWPORT_IDS_BY_SIDE } from '../utils/comparisonViewportIds';
+import { TMTV_COMPARE_PROTOCOL_ID } from '../utils/comparisonLayouts';
 import installComparisonMIPResizeGuard, {
   ComparisonMIPResizeGuard,
 } from '../utils/installComparisonMIPResizeGuard';
@@ -26,8 +27,6 @@ type TMTVComparisonState = {
 };
 
 type TMTVComparisonListener = (state: TMTVComparisonState) => void;
-
-const TMTV_COMPARE_PROTOCOL_ID = '@ohif/extension-tmtv.hangingProtocolModule.ptCTCompare';
 
 const VIEWPORT_IDS_BY_SIDE: Record<TMTVComparisonSide, readonly string[]> =
   COMPARISON_VIEWPORT_IDS_BY_SIDE;

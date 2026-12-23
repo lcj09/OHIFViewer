@@ -4,6 +4,7 @@ import comparison, {
   VIEWPORT_IDS_BY_SIDE,
 } from './TMTVComparisonService';
 import { TMTVCrosshairService } from './TMTVCrosshairService';
+import { COMPARISON_LAYOUTS } from '../utils/comparisonLayouts';
 
 jest.mock('@cornerstonejs/tools', () => ({
   SynchronizerManager: { createSynchronizer: jest.fn() },
@@ -289,9 +290,10 @@ describe('TMTV comparison interactions', () => {
     jest.useRealTimers();
   });
 
-  it('renders all eight comparison crosshairs and keeps their initial coordinates separate', () => {
-    expect(crosshairs.isTmtvLayout('tmtv-comparison-2x4')).toBe(true);
-    const ids = crosshairs.getViewportIdsForStage('tmtv-comparison-2x4');
+  it.each(COMPARISON_LAYOUTS)('renders separate crosshairs for both studies in $title', ({ id }) => {
+    crosshairs.setStageId(id);
+    expect(crosshairs.isTmtvLayout(id)).toBe(true);
+    const ids = crosshairs.getViewportIdsForStage(id);
     expect(ids).toHaveLength(8);
     ids.forEach(id => {
       const viewport = makeViewport(

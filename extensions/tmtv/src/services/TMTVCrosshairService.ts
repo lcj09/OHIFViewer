@@ -42,6 +42,7 @@
 //     +-- svg (十字线 overlay, pointer-events: none)
 
 import tmtvComparisonService, { VIEWPORT_IDS_BY_SIDE } from './TMTVComparisonService';
+import { COMPARISON_LAYOUTS } from '../utils/comparisonLayouts';
 import type { TMTVComparisonSide } from './TMTVComparisonService';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -86,7 +87,7 @@ const TMTV_STAGE_IDS = new Set([
   '2x3-layout', // AXIAL
   '2x4-layout', // Sagittal
   'coronal-mip-layout', // Coronal
-  'tmtv-comparison-2x4',
+  ...COMPARISON_LAYOUTS.map(({ id }) => id),
 ]);
 
 // 每个 TMTV 布局对应的 viewportId 列表
@@ -98,7 +99,12 @@ const TMTV_VIEWPORT_IDS_BY_STAGE: Record<string, string[]> = {
   '2x3-layout': ['ctAXIAL', 'ptAXIAL', 'fusionAXIAL', 'mipSagittal'],
   '2x4-layout': ['ctSAGITTAL', 'ptSAGITTAL', 'fusionSAGITTAL', 'mipSagittal'],
   'coronal-mip-layout': ['ctCORONAL', 'ptCORONAL', 'fusionCoronal', 'mipCoronal'],
-  'tmtv-comparison-2x4': [...VIEWPORT_IDS_BY_SIDE.baseline, ...VIEWPORT_IDS_BY_SIDE.followup],
+  ...Object.fromEntries(
+    COMPARISON_LAYOUTS.map(({ id }) => [
+      id,
+      [...VIEWPORT_IDS_BY_SIDE.baseline, ...VIEWPORT_IDS_BY_SIDE.followup],
+    ])
+  ),
 };
 
 class TMTVCrosshairService {
@@ -120,7 +126,7 @@ class TMTVCrosshairService {
     if (!service && create) {
       service = new TMTVCrosshairService(side);
       service.setServicesManager(this.servicesManager);
-      service.setStageId(this.currentStageId || 'tmtv-comparison-2x4');
+      service.setStageId(this.currentStageId || COMPARISON_LAYOUTS[0].id);
       service.setMode(this.mode);
       service.setVisible(this.visible);
       service.onPositionChanged = (position, previous) => {
@@ -149,14 +155,14 @@ class TMTVCrosshairService {
     return null;
   }
 
-  /** 2026-08-31 功能说明：按同步开关联动另一检查的十字线，同坐标系使用绝对位置，否则同步相对位移。 */
+  /** 2026-12-22 功能说明：各对比布局都按同步开关联动另一检查的十字线。 */
   private syncComparisonPosition(
     side: TMTVComparisonSide,
     position: [number, number, number],
     previous: [number, number, number] | null
   ): void {
     if (
-      this.currentStageId !== 'tmtv-comparison-2x4' ||
+      !COMPARISON_LAYOUTS.some(({ id }) => id === this.currentStageId) ||
       !tmtvComparisonService.isComparisonProtocolActive(this.servicesManager) ||
       !tmtvComparisonService.isComparisonStudySyncEnabled(this.servicesManager)
     ) return;

@@ -27,6 +27,8 @@ import {
 } from '@ohif/ui-next';
 import tmtvCrosshairService from '../services/TMTVCrosshairService';
 import crosshairDisplayService from '../services/CrosshairDisplayService';
+import restoreIdleMIPLocation from '../utils/restoreIdleMIPLocation';
+import { COMPARISON_LAYOUTS } from '../utils/comparisonLayouts';
 
 function OverlayMenu({ commandsManager, servicesManager, ...props }) {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -242,6 +244,9 @@ function OverlayMenu({ commandsManager, servicesManager, ...props }) {
           setShowCrosshairs(false);
         }
 
+        // 2026-12-23 功能说明：其他工具只接管非 MIP 视口时，MIP 空闲左键回到定位。
+        restoreIdleMIPLocation(toolGroupService);
+
         // 刷新工具栏，同步 Crosshairs 按钮的蓝色背景
         const { activeViewportId } = viewportGridService.getState();
         toolbarService.refreshToolbarState({ viewportId: activeViewportId });
@@ -257,6 +262,22 @@ function OverlayMenu({ commandsManager, servicesManager, ...props }) {
     const subscriptionViewportsReady = viewportGridService.subscribe(
       viewportGridService.EVENTS.VIEWPORTS_READY,
       handleViewportsReady
+    );
+    // 2026-12-22 功能说明：相同网格尺寸的对比切换也可能替换视口对象，体数据就绪后更新十字线绑定。
+    const isComparisonStage = stageId => COMPARISON_LAYOUTS.some(({ id }) => id === stageId);
+    const subscriptionVolumesChanged = cornerstoneViewportService.subscribe(
+      cornerstoneViewportService.EVENTS.VIEWPORT_VOLUMES_CHANGED,
+      ({ viewportInfo }) => {
+        const stageId = getCurrentStageId();
+        if (!isMountedRef.current || !isComparisonStage(stageId)) return;
+        const id = viewportInfo?.getViewportId();
+        if (!tmtvCrosshairService.getViewportIdsForStage(stageId).includes(id)) return;
+        const viewport = cornerstoneViewportService.getCornerstoneViewport(id);
+        if (viewport && tmtvCrosshairService.getViewport(id) !== viewport) {
+          tmtvCrosshairService.setStageId(stageId);
+          tmtvCrosshairService.addViewport(id, viewport);
+        }
+      }
     );
 
     // 监听工具激活事件（互斥逻辑）
@@ -278,6 +299,7 @@ function OverlayMenu({ commandsManager, servicesManager, ...props }) {
       // subscribe() 返回 { unsubscribe: () => void } 对象
       if (subscriptionLayoutChanged?.unsubscribe) subscriptionLayoutChanged.unsubscribe();
       if (subscriptionViewportsReady?.unsubscribe) subscriptionViewportsReady.unsubscribe();
+      subscriptionVolumesChanged.unsubscribe();
       if (subscriptionPrimaryToolActivated?.unsubscribe) subscriptionPrimaryToolActivated.unsubscribe();
       // 组件卸载时完全重置十字线服务（包括 visible 状态）
       tmtvCrosshairService.reset();

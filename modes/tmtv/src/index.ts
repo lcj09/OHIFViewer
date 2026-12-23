@@ -320,6 +320,7 @@ function modeFactory({ modeConfiguration }) {
         'Zoom', // 缩放工具
         'Pan', // 平移工具
         'WindowLevel', // 窗宽窗位调节
+        'MIPJumpToClickTool', // 2026-12-23 功能说明：恢复 MIP 左键点击定位
         'Crosshairs', // 十字线定位
         'SingleSliceLine', // [2026-05-19 新增] 单切线旋转（仅影响一条参考线对应视口）
         'FusionAdjust', // [2026-05-22 新增] 手动微调菜单（融合图像位置调整）

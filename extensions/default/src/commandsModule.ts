@@ -41,6 +41,7 @@ export type HangingProtocolParams = {
   activeStudyUID?: string;
   stageId?: string;
   reset?: false;
+  restoreCachedLayout?: boolean;
 };
 
 export type UpdateViewportDisplaySetParams = {
@@ -654,6 +655,7 @@ const commandsModule = ({
      * @param options.stageId - the stageId to apply
      * @param options.stageIndex - the index of the stage to go to.
      * @param options.reset - flag to indicate if the HP should be reset to its original and not restored to a previous state
+     * @param options.restoreCachedLayout - whether to restore a saved custom viewport grid for the stage
      *
      * commandsManager.run('setHangingProtocol', {
      *   activeStudyUID: '1.2.3',
@@ -670,6 +672,7 @@ const commandsModule = ({
       stageId,
       stageIndex,
       reset = false,
+      restoreCachedLayout = true,
     }: HangingProtocolParams): boolean => {
       const toUseStudyInstanceUID = activeStudyUID || StudyInstanceUID;
       try {
@@ -708,7 +711,8 @@ const commandsModule = ({
         }`;
 
         const { viewportGridState } = useViewportGridStore.getState();
-        const restoreProtocol = !reset && viewportGridState[storedHanging];
+        // 2026-12-22 功能说明：允许布局预设应用完整网格，同时保留既有序列匹配。
+        const restoreProtocol = !reset && restoreCachedLayout && viewportGridState[storedHanging];
 
         if (
           reset ||
