@@ -45,20 +45,22 @@ const restoreSynchronizers = enabledSynchronizers => {
 };
 
 /**
- * 2026-09-01 功能说明：双击最大化/还原布局后，以各侧 CT 的当前及初始尺度
+ * 2026-12-24 功能说明：双击最大化/还原布局后，以受影响一侧 CT 的当前及初始尺度
  * 修复 PET/Fusion/MIP，不重置切片位置、方位或平移。
  */
 export function reconcileComparisonViewportScales(
   servicesManager: any,
-  referenceScales: Map<string, { current: number; initial: number }> = new Map()
+  referenceScales: Map<string, { current: number; initial: number }> = new Map(),
+  sides: Iterable<keyof typeof VIEWPORT_IDS_BY_SIDE> = ['baseline', 'followup']
 ): boolean {
   const { cornerstoneViewportService, syncGroupService } = servicesManager?.services || {};
   if (!cornerstoneViewportService) return false;
-  const viewportIds = [...VIEWPORT_IDS_BY_SIDE.baseline, ...VIEWPORT_IDS_BY_SIDE.followup];
+  const affectedSides = [...sides];
+  const viewportIds = affectedSides.flatMap(side => [...VIEWPORT_IDS_BY_SIDE[side]]);
   const enabledSynchronizers = pauseComparisonSynchronizers(syncGroupService, viewportIds);
   let changed = false;
   try {
-    for (const side of ['baseline', 'followup']) {
+    for (const side of affectedSides) {
       const ctViewport = getViewportSafely(cornerstoneViewportService, `${side}CTAxial`);
       const reference = referenceScales.get(side);
       const ctScale = reference?.current ?? ctViewport?.getCamera?.()?.parallelScale;

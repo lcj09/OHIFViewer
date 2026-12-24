@@ -40,12 +40,12 @@ function getInitialRange(volume, metadataProvider, capturedRange, instance) {
   return isValidRange(range) ? range : undefined;
 }
 
-/** 2026-09-01 功能说明：分别恢复 CT/PET 图层、MIP 参数和初始相机，使重置缩放归一为 1。 */
-function resetViewport(viewport, modality, metadataProvider) {
+/** 2026-12-24 功能说明：按当前挂片阶段恢复相机和图层，同一视口重建后继续用原始尺度。 */
+function resetViewport(viewport, modality, metadataProvider, stageId?: string) {
   const actors = viewport.getActors?.() || [];
   if (!actors.length) return;
 
-  const initial = initialState.get(viewport);
+  const initial = initialState.get(viewport, stageId);
   resetTMTVCamera(viewport, initial?.camera);
 
   let defaultRange;
@@ -82,7 +82,7 @@ function resetViewport(viewport, modality, metadataProvider) {
   viewport.render();
 }
 
-/** 2026-08-31 功能说明：对比重置以检查为单位，暂停同步后分别恢复相机与图层，finally 恢复开关状态。 */
+/** 2026-12-24 功能说明：重置受影响检查的相机和图层，并替换双击还原的尺度基准。 */
 export default function resetComparisonViewports(servicesManager, metadataProvider): boolean {
   if (!comparison.isComparisonProtocolActive(servicesManager)) return false;
   const {
@@ -90,11 +90,13 @@ export default function resetComparisonViewports(servicesManager, metadataProvid
     cornerstoneViewportService,
     syncGroupService,
     uiNotificationService,
+    hangingProtocolService,
   } = servicesManager.services;
   const activeId = viewportGridService?.getState?.()?.activeViewportId;
   const side = comparison.getSideForViewportId(activeId);
   if (!side) return true;
   const bothSides = comparison.isComparisonStudySyncEnabled(servicesManager);
+  const stageId = hangingProtocolService?.getActiveProtocol?.()?.stage?.id;
   const viewportIds = bothSides
     ? [...VIEWPORT_IDS_BY_SIDE.baseline, ...VIEWPORT_IDS_BY_SIDE.followup]
     : VIEWPORT_IDS_BY_SIDE[side];
@@ -117,7 +119,7 @@ export default function resetComparisonViewports(servicesManager, metadataProvid
         try {
           const viewport = cornerstoneViewportService.getCornerstoneViewport(id);
           if (!viewport) continue;
-          resetViewport(viewport, comparison.getModalityForViewportId(id), metadataProvider);
+          resetViewport(viewport, comparison.getModalityForViewportId(id), metadataProvider, stageId);
         } catch (error) {
           failures++;
           console.warn(`[TMTV] 重置对比视口失败 (${id})`, error);
@@ -137,6 +139,7 @@ export default function resetComparisonViewports(servicesManager, metadataProvid
       }
     });
   }
+  comparison.recordComparisonViewReset(bothSides ? ['baseline', 'followup'] : [side]);
   // 2026-09-09 功能说明：重置结果成为新的 MIP 布局恢复基准，防止双击还原带回旧旋转中心。
   comparison.captureMIPCameraState();
   if (failures) {

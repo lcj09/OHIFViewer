@@ -122,6 +122,8 @@ class TMTVComparisonService {
   private captureInitialState = (event?: Event) => {
     if (!this.isComparisonProtocolActive()) return;
     const viewportService = this.servicesManager?.services?.cornerstoneViewportService;
+    const stageId =
+      this.servicesManager?.services?.hangingProtocolService?.getActiveProtocol?.()?.stage?.id;
     const viewportIds = [...VIEWPORT_IDS_BY_SIDE.baseline, ...VIEWPORT_IDS_BY_SIDE.followup];
     if (event?.type !== 'keydown' && event?.target) {
       const target = event.target as Node;
@@ -136,6 +138,7 @@ class TMTVComparisonService {
       if (!viewportIds.includes(activeViewportId)) return;
     }
     this.captureComparisonScaleReferences();
+    this.mipResizeGuard?.capture();
     this.comparisonInteractionStarted = true;
     if (this.initialFitTimer) {
       clearTimeout(this.initialFitTimer);
@@ -143,7 +146,7 @@ class TMTVComparisonService {
     }
     for (const id of viewportIds) {
       try {
-        initialState.capture(viewportService?.getCornerstoneViewport(id));
+        initialState.capture(viewportService?.getCornerstoneViewport(id), stageId);
       } catch {
         // 正在加载或已销毁的视口等待下次就绪的交互。
       }
@@ -156,6 +159,8 @@ class TMTVComparisonService {
   private initialFitAttempt = 0;
   private scaleReconcileTimer: ReturnType<typeof setTimeout> | null = null;
   private scaleReconcileAttempt = 0;
+  private scaleReconcileSides = new Set<TMTVComparisonSide>();
+  private viewportGridGeometry = new Map<string, string>();
   private comparisonScaleReferences = new Map<string, { current: number; initial: number }>();
   private fittedViewports = new WeakMap<object, string>();
   private comparisonInteractionStarted = false;
@@ -206,6 +211,7 @@ class TMTVComparisonService {
    * 2026-08-31 功能说明：初始化两次检查对比状态服务，只保存 servicesManager 引用并在退出模式时释放。
    */
   public init(servicesManager: any) {
+    initialState.clear();
     this.mipResizeGuard?.dispose();
     this.mipResizeGuard = null;
     if (this.initialFitTimer) clearTimeout(this.initialFitTimer);
@@ -214,6 +220,8 @@ class TMTVComparisonService {
     this.scaleReconcileTimer = null;
     this.initialFitAttempt = 0;
     this.scaleReconcileAttempt = 0;
+    this.scaleReconcileSides.clear();
+    this.viewportGridGeometry.clear();
     this.comparisonScaleReferences.clear();
     this.fittedViewports = new WeakMap();
     this.comparisonInteractionStarted = false;
@@ -243,28 +251,31 @@ class TMTVComparisonService {
     if (viewportService?.EVENTS?.VIEWPORT_VOLUMES_CHANGED) {
       this.viewportSubscription = viewportService.subscribe(
         viewportService.EVENTS.VIEWPORT_VOLUMES_CHANGED,
-        () => {
-          this.mipResizeGuard?.restore();
+        ({ viewportInfo } = {}) => {
+          const side = this.getSideForViewportId(viewportInfo?.getViewportId?.());
+          if (side) this.mipResizeGuard?.restore([side]);
           this.refreshViewportResizeBindings();
           this.applyComparisonStudySyncFromSettings();
           this.scheduleInitialViewportFit();
-          this.scheduleViewportScaleReconciliation();
-          this.mipResizeGuard?.capture();
+          if (side) this.scheduleViewportScaleReconciliation([side]);
+          if (side) this.mipResizeGuard?.capture([side]);
         }
       );
     }
     const viewportGridService = servicesManager?.services?.viewportGridService;
+    this.getChangedGridSides();
     if (viewportGridService?.EVENTS?.GRID_STATE_CHANGED) {
       this.gridSubscription = viewportGridService.subscribe(
         viewportGridService.EVENTS.GRID_STATE_CHANGED,
         () => {
-          this.mipResizeGuard?.capture();
+          const sides = this.getChangedGridSides();
+          this.mipResizeGuard?.capture(sides);
           this.refreshViewportResizeBindings();
           // 2026-10-12 功能说明：布局变化后重新建立跨检查同步组，确保折叠/恢复后滚轮同步生效
           // 当两侧都折叠为1x1时，强制启用跨检查同步（忽略用户设置），
           // 因为此时用户必然需要左右对比滚动翻页
           this._applyComparisonSyncForCollapsedLayout();
-          this.scheduleViewportScaleReconciliation();
+          if (sides.size) this.scheduleViewportScaleReconciliation(sides);
         }
       );
     }
@@ -293,29 +304,72 @@ class TMTVComparisonService {
     }, 250);
   }
 
-  /** 2026-09-01 功能说明：进入 1x1 前保存两侧 CT 尺度，返回布局时继续作为同侧基准。 */
+  /** 2026-12-24 功能说明：仅在该侧完整显示时保存 CT 尺度，避免放大后的相机覆盖还原基准。 */
   private captureComparisonScaleReferences() {
-    const { viewportGridService, cornerstoneViewportService } =
-      this.servicesManager?.services || {};
-    const layout = viewportGridService?.getState?.()?.layout;
-    if (layout?.numRows === 1 && layout?.numCols === 1) return;
-    for (const side of ['baseline', 'followup']) {
-      const viewport = cornerstoneViewportService?.getCornerstoneViewport?.(`${side}CTAxial`);
+    const { viewportGridService } = this.servicesManager?.services || {};
+    const viewports = viewportGridService?.getState?.()?.viewports;
+    for (const side of ['baseline', 'followup'] as const) {
+      if (!VIEWPORT_IDS_BY_SIDE[side].every(viewportId => viewports?.has(viewportId))) continue;
+      this.captureComparisonScaleReference(side);
+    }
+  }
+
+  /** 2026-12-24 功能说明：记录仍有效的 CT 尺度，视口卸载中的相机无需再保存。 */
+  private captureComparisonScaleReference(side: TMTVComparisonSide) {
+    try {
+      const service = this.servicesManager?.services?.cornerstoneViewportService;
+      const viewport = service?.getCornerstoneViewport?.(`${side}CTAxial`);
       const current = viewport?.getCamera?.()?.parallelScale;
       const initial = viewport?.initialCamera?.parallelScale;
       if (Number.isFinite(current) && current > 0 && Number.isFinite(initial) && initial > 0) {
         this.comparisonScaleReferences.set(side, { current, initial });
       }
+    } catch {
+      // 正在卸载的视口不再作为尺度基准。
     }
   }
 
-  /** 2026-09-08 功能说明：布局稳定前暂停缩放传播，并有限次数复核同侧显示尺度。 */
-  private scheduleViewportScaleReconciliation(resetAttempts = true) {
+  /** 2026-12-24 功能说明：重置后替换布局尺度参照，撤销会回写旧缩放的待执行校正。 */
+  public recordComparisonViewReset(sides: TMTVComparisonSide[]) {
+    for (const side of sides) {
+      this.scaleReconcileSides.delete(side);
+      this.comparisonScaleReferences.delete(side);
+      this.captureComparisonScaleReference(side);
+    }
+    if (!this.scaleReconcileSides.size && this.scaleReconcileTimer) {
+      clearTimeout(this.scaleReconcileTimer);
+      this.scaleReconcileTimer = null;
+      setTMTVZoomLayoutSuspended(false);
+    }
+  }
+
+  /** 2026-12-24 功能说明：通过布局坐标和视口增减识别实际变化的检查侧。 */
+  private getChangedGridSides() {
+    const state = this.servicesManager?.services?.viewportGridService?.getState?.();
+    const next = new Map<string, string>();
+    const changed = new Set<TMTVComparisonSide>();
+    for (const side of ['baseline', 'followup'] as const) {
+      for (const viewportId of VIEWPORT_IDS_BY_SIDE[side]) {
+        const viewport = state?.viewports?.get(viewportId);
+        const geometry =
+          viewport && [viewport.x, viewport.y, viewport.width, viewport.height].join(',');
+        if (geometry !== undefined) next.set(viewportId, geometry);
+        if (geometry !== this.viewportGridGeometry.get(viewportId)) changed.add(side);
+      }
+    }
+    this.viewportGridGeometry = next;
+    return changed;
+  }
+
+  /** 2026-12-24 功能说明：合并布局和尺寸事件，仅复核发生变化的一侧，快速切换时累计两侧。 */
+  private scheduleViewportScaleReconciliation(sides?: Iterable<TMTVComparisonSide>) {
     if (!this.isComparisonProtocolActive()) {
+      this.scaleReconcileSides.clear();
       setTMTVZoomLayoutSuspended(false);
       return;
     }
-    if (resetAttempts) {
+    if (sides) {
+      for (const side of sides) this.scaleReconcileSides.add(side);
       this.scaleReconcileAttempt = 0;
       setTMTVZoomLayoutSuspended(true);
     }
@@ -323,20 +377,26 @@ class TMTVComparisonService {
     this.scaleReconcileTimer = setTimeout(() => {
       this.scaleReconcileTimer = null;
       if (!this.isComparisonProtocolActive()) {
+        this.scaleReconcileSides.clear();
         setTMTVZoomLayoutSuspended(false);
         return;
       }
       try {
-        this.mipResizeGuard?.restore();
-        reconcileComparisonViewportScales(this.servicesManager, this.comparisonScaleReferences);
-        this.mipResizeGuard?.capture();
+        this.mipResizeGuard?.restore(this.scaleReconcileSides);
+        reconcileComparisonViewportScales(
+          this.servicesManager,
+          this.comparisonScaleReferences,
+          this.scaleReconcileSides
+        );
+        this.mipResizeGuard?.capture(this.scaleReconcileSides);
       } catch (error) {
         console.warn('[TMTVComparisonService] 布局恢复后对齐视口尺度失败', error);
       }
       this.scaleReconcileAttempt++;
       if (this.scaleReconcileAttempt < 4) {
-        this.scheduleViewportScaleReconciliation(false);
+        this.scheduleViewportScaleReconciliation();
       } else {
+        this.scaleReconcileSides.clear();
         setTMTVZoomLayoutSuspended(false);
       }
     }, 150);
@@ -392,7 +452,8 @@ class TMTVComparisonService {
         }
         binding.width = width;
         binding.height = height;
-        this.scheduleViewportScaleReconciliation();
+        const side = this.getSideForViewportId(viewportId);
+        if (side) this.scheduleViewportScaleReconciliation([side]);
       });
       binding.observer = observer;
       observer.observe(element);
@@ -419,6 +480,8 @@ class TMTVComparisonService {
     this.scaleReconcileTimer = null;
     this.initialFitAttempt = 0;
     this.scaleReconcileAttempt = 0;
+    this.scaleReconcileSides.clear();
+    this.viewportGridGeometry.clear();
     this.comparisonScaleReferences.clear();
     this.fittedViewports = new WeakMap();
     this.comparisonInteractionStarted = false;

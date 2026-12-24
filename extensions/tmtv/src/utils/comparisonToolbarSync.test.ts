@@ -8,7 +8,12 @@ import {
 import { syncTMTVSameStudyCamera } from './createTMTVSameStudyCameraSynchronizer';
 import initialState from '../services/TMTVComparisonInitialState';
 
-jest.mock('@cornerstonejs/core', () => ({ Enums: { Events: { CAMERA_MODIFIED: 'camera' } } }));
+jest.mock('@cornerstonejs/core', () => ({
+  Enums: {
+    Events: { CAMERA_MODIFIED: 'camera' },
+    ViewportStatus: { NO_DATA: 'noData', LOADING: 'loading', PRE_RENDER: 'preRender' },
+  },
+}));
 jest.mock('@cornerstonejs/tools', () => ({
   SynchronizerManager: { createSynchronizer: jest.fn() },
 }));
@@ -130,6 +135,32 @@ describe('comparison toolbar camera and zoom combinations', () => {
     );
     sync(next);
     expect(viewports.get(target.viewportId).getCamera().focalPoint).toEqual([115, 25, 35]);
+  });
+
+  it('does not send the rebuilt CT camera to PET or the peer check before the first frame', () => {
+    const sourceViewport = viewports.get(source.viewportId);
+    const pet = { ...target, viewportId: 'baselinePTAxial' };
+    const next = { ...camera(), focalPoint: [10, 20, 35], position: [10, 20, 135] };
+    const event = { detail: { camera: next, previousCamera: camera() } };
+    sourceViewport.getCamera = () => next;
+    sourceViewport.viewportStatus = 'preRender';
+    syncTMTVSameStudyCamera(null, source, pet, event, { servicesManager });
+    syncTMTVZoom(
+      null,
+      source,
+      pet,
+      { detail: { camera: next, previousCamera: { ...camera(), parallelScale: 150 } } },
+      { servicesManager }
+    );
+    sync(next);
+    expect(viewports.get(pet.viewportId).setCamera).not.toHaveBeenCalled();
+    expect(viewports.get(target.viewportId).setCamera).not.toHaveBeenCalled();
+
+    sourceViewport.viewportStatus = 'rendered';
+    syncTMTVSameStudyCamera(null, source, pet, event, { servicesManager });
+    sync(next);
+    expect(viewports.get(pet.viewportId).getCamera().focalPoint).toEqual([10, 20, 35]);
+    expect(viewports.get(target.viewportId).getCamera().focalPoint).toEqual([110, 20, 35]);
   });
 
   it('uses the same study anchor for CT, PET and fusion to avoid cumulative offsets', () => {

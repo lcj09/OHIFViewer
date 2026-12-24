@@ -1,5 +1,6 @@
 import { Enums } from '@cornerstonejs/core';
 import { SynchronizerManager } from '@cornerstonejs/tools';
+import isComparisonViewportInitializing from './isComparisonViewportInitializing';
 
 // SyncGroupService 创建同步器时会把 type 转为小写查找，注册键必须保持小写。
 export const TMTV_ZOOM_TYPE = 'tmtvzoom';
@@ -13,7 +14,7 @@ export function setTMTVZoomLayoutSuspended(suspended: boolean): void {
 }
 
 /**
- * 2026-09-01 功能说明：仅同步真实缩放事件，并按源视口初始相机计算归一化 zoom。
+ * 2026-12-24 功能说明：跳过对比视口首帧前的缩放，真实交互按初始相机归一化同步。
  * 滚轮翻页、MIP 旋转和定位产生的 CAMERA_MODIFIED 不应重复调用 setZoom。
  */
 export function syncTMTVZoom(_sync, source, target, event, { servicesManager } = {}) {
@@ -31,6 +32,12 @@ export function syncTMTVZoom(_sync, source, target, event, { servicesManager } =
   const sourceViewport = viewportService?.getCornerstoneViewport?.(source?.viewportId);
   const targetViewport = viewportService?.getCornerstoneViewport?.(target?.viewportId);
   if (!sourceViewport || !targetViewport) {
+    return;
+  }
+  if (
+    /^(baseline|followup)/.test(source.viewportId) &&
+    isComparisonViewportInitializing(sourceViewport)
+  ) {
     return;
   }
 

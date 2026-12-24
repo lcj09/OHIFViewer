@@ -1,17 +1,18 @@
 import { Enums } from '@cornerstonejs/core';
 import { SynchronizerManager } from '@cornerstonejs/tools';
+import isComparisonViewportInitializing from './isComparisonViewportInitializing';
 
 export const TMTV_SAME_STUDY_CAMERA_TYPE = 'tmtvsamestudycamera';
 
 const validPoint = point => point?.length === 3 && Array.from(point).every(Number.isFinite);
 
 /**
- * 2026-12-21 功能说明：独立缩放同步启用时只传播相机方向和位置，避免两组相机事件互相覆盖。
+ * 2026-12-24 功能说明：对比布局重建视口首帧前不传播临时相机，独立缩放仍单独同步。
  * 普通布局在关闭独立缩放同步时仍沿用原来的完整相机同步。
  */
 export function syncTMTVSameStudyCamera(
   _sync,
-  _source,
+  source,
   target,
   event,
   { servicesManager, syncScaleWhenZoomSyncOff = false }: {
@@ -23,6 +24,10 @@ export function syncTMTVSameStudyCamera(
   const { cornerstoneViewportService, customizationService } = servicesManager?.services || {};
   const targetViewport = cornerstoneViewportService?.getCornerstoneViewport?.(target?.viewportId);
   if (!camera || !targetViewport) return;
+  if (/^(baseline|followup)/.test(source?.viewportId)) {
+    const sourceViewport = cornerstoneViewportService.getCornerstoneViewport(source.viewportId);
+    if (isComparisonViewportInitializing(sourceViewport)) return;
+  }
 
   if (
     syncScaleWhenZoomSyncOff &&

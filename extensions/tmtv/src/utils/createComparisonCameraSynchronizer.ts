@@ -1,6 +1,7 @@
 import { Enums } from '@cornerstonejs/core';
 import { SynchronizerManager } from '@cornerstonejs/tools';
 import initialState from '../services/TMTVComparisonInitialState';
+import isComparisonViewportInitializing from './isComparisonViewportInitializing';
 
 export const COMPARISON_CAMERA_TYPE = 'tmtvComparisonCamera';
 const applying = new WeakSet<object>();
@@ -38,7 +39,7 @@ const applyBasisRotation = (point, from, to) => {
   );
 };
 
-/** 2026-08-31 功能说明：按各自初始中心映射相机，保留目标缩放；跨组回传只处理一次，不复制测量。 */
+/** 2026-12-24 功能说明：按各侧初始中心同步相机，跳过重建视口在首帧前发出的临时相机。 */
 export function syncComparisonCamera(_sync, source, target, event, { servicesManager }) {
   if (!servicesManager || applying.has(servicesManager)) return;
   const {
@@ -47,10 +48,11 @@ export function syncComparisonCamera(_sync, source, target, event, { servicesMan
     hangingProtocolService,
   } = servicesManager.services;
   const settings = customizationService?.getCustomization?.('syncSettings') || {};
+  const activeProtocol = hangingProtocolService?.getActiveProtocol?.();
   // 2026-10-13 修复：折叠布局也必须依赖用户 comparisonStudySync 设置，未选中时不同步
   if (
     settings.comparisonStudySync !== true ||
-    hangingProtocolService?.getActiveProtocol?.()?.protocol?.id !==
+    activeProtocol?.protocol?.id !==
       '@ohif/extension-tmtv.hangingProtocolModule.ptCTCompare'
   )
     return;
@@ -59,14 +61,18 @@ export function syncComparisonCamera(_sync, source, target, event, { servicesMan
   if (sourceSide === targetSide) return;
   const mip = source.viewportId.includes('MIP');
   const anchorSuffix = mip ? 'MIPSagittal' : 'CTAxial';
+  const stageId = activeProtocol?.stage?.id;
   let sourceAnchor = initialState.get(
-    service.getCornerstoneViewport(`${sourceSide}${anchorSuffix}`)
+    service.getCornerstoneViewport(`${sourceSide}${anchorSuffix}`),
+    stageId
   )?.camera?.focalPoint;
   let targetAnchor = initialState.get(
-    service.getCornerstoneViewport(`${targetSide}${anchorSuffix}`)
+    service.getCornerstoneViewport(`${targetSide}${anchorSuffix}`),
+    stageId
   )?.camera?.focalPoint;
   const viewport = service.getCornerstoneViewport(target.viewportId);
   const sourceViewport = service.getCornerstoneViewport(source.viewportId);
+  if (isComparisonViewportInitializing(sourceViewport)) return;
   const sourceFOR = sourceViewport?.getFrameOfReferenceUID?.();
   const sharedFOR = sourceFOR && sourceFOR === viewport?.getFrameOfReferenceUID?.();
   const camera = event.detail?.camera;
@@ -80,10 +86,10 @@ export function syncComparisonCamera(_sync, source, target, event, { servicesMan
   // 2026-10-12 修复：折叠布局下 anchor 视口可能不存在（如双击PT/Fusion/MIP），
   // 回退到使用源/目标视口自身的初始 focalPoint 作为 anchor
   if (!validPoint(sourceAnchor)) {
-    sourceAnchor = initialState.get(sourceViewport)?.camera?.focalPoint;
+    sourceAnchor = initialState.get(sourceViewport, stageId)?.camera?.focalPoint;
   }
   if (!validPoint(targetAnchor)) {
-    targetAnchor = initialState.get(viewport)?.camera?.focalPoint;
+    targetAnchor = initialState.get(viewport, stageId)?.camera?.focalPoint;
   }
   if (!sharedFOR && ![sourceAnchor, targetAnchor].every(validPoint)) return;
   const offset = sharedFOR ? [0, 0, 0] : targetAnchor.map((value, i) => value - sourceAnchor[i]);

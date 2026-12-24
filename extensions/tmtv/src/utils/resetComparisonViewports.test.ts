@@ -384,6 +384,78 @@ describe('comparison viewport reset', () => {
     expect(initialState.get(viewports.get('baselineCTAxial'))).toBeUndefined();
   });
 
+  it('resets remounted follow-up PET, Fusion and MIP to the physical scale before zooming', () => {
+    jest.useFakeTimers();
+    comparison.reset();
+    try {
+      settings.zoomSync = true;
+      const stage = { id: 'tmtv-comparison-2x4' };
+      manager.services.hangingProtocolService.getActiveProtocol = () => ({
+        protocol: { id: TMTV_COMPARE_PROTOCOL_ID },
+        stage,
+      });
+      const activeViewportId = 'followupCTAxial';
+      const fullGrid = new Map([...viewports.keys()].map(id => [id, { width: 0.25, height: 0.5 }]));
+      let grid = fullGrid;
+      let onGridChange: () => void;
+      manager.services.viewportGridService = {
+        EVENTS: { GRID_STATE_CHANGED: 'grid-changed' },
+        getState: () => ({ activeViewportId, viewports: grid }),
+        subscribe: (_event, handler) => {
+          onGridChange = handler;
+          return { unsubscribe: jest.fn() };
+        },
+      };
+      comparison.init(manager);
+      viewports.forEach(viewport => {
+        viewport.camera = {
+          parallelScale: 180,
+          focalPoint: [10, 20, 30],
+          position: [10, 20, 130],
+          viewUp: [0, -1, 0],
+          viewPlaneNormal: [0, 0, 1],
+        };
+        viewport.initialCamera = { ...viewport.camera };
+        viewport.getProperties = () => ({ voiRange: { lower: 0, upper: 100 } });
+      });
+      document.dispatchEvent(new Event('keydown'));
+
+      viewports.forEach(viewport => { viewport.camera.parallelScale = 48; });
+      document.dispatchEvent(new Event('keydown'));
+      grid = new Map(fullGrid);
+      const reattachedIds = VIEWPORT_IDS_BY_SIDE.followup.filter(id => id !== activeViewportId);
+      reattachedIds.forEach(id => grid.delete(id));
+      grid.set(activeViewportId, { width: 0.5, height: 1 });
+      onGridChange();
+
+      reattachedIds.forEach(id => {
+        const viewport = { ...viewports.get(id) };
+        viewport.getCamera = () => viewport.camera;
+        viewport.setCamera = jest.fn((patch, storeAsInitialCamera) => {
+          viewport.camera = { ...viewport.camera, ...patch };
+          if (storeAsInitialCamera) viewport.initialCamera = { ...viewport.camera };
+        });
+        viewport.resetCamera = jest.fn(() => viewport.setCamera({ parallelScale: 120 }, true));
+        viewports.set(id, viewport);
+      });
+      grid = fullGrid;
+      onGridChange();
+      document.dispatchEvent(new Event('keydown'));
+
+      expect(initialState.get(viewports.get(reattachedIds[0]), 'different-stage')).toBeUndefined();
+      resetComparisonViewports(manager, metadata);
+      jest.advanceTimersByTime(1000);
+      viewports.forEach(viewport => {
+        expect(viewport.getCamera().parallelScale).toBe(180);
+        expect(viewport.initialCamera.parallelScale).toBe(180);
+        expect(viewport.render).toHaveBeenCalled();
+      });
+    } finally {
+      comparison.reset();
+      jest.useRealTimers();
+    }
+  });
+
   it('invalidates initial state when a reused viewport loads a different volume', () => {
     const viewport = viewports.get('baselineCTAxial');
     viewport.camera = {

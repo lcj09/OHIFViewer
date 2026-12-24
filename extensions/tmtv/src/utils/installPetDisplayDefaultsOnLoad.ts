@@ -5,7 +5,7 @@ import getDefaultFusionColormap, { HOT_METAL_STYLE_NAME } from './getDefaultFusi
 
 const petToolGroups = new Set(['ptToolGroup', 'fusionToolGroup', 'mipToolGroup']);
 
-/** 2026-12-10 功能说明：PET 体数据绑定后，按实际序列应用首屏 SUV 预设与融合色表。 */
+/** 2026-12-24 功能说明：首次绑定应用 PET 预设，对比布局恢复时保留已保存的窗位。 */
 export default function installPetDisplayDefaultsOnLoad(
   { cornerstoneViewportService, displaySetService },
   metadataProvider
@@ -13,7 +13,7 @@ export default function installPetDisplayDefaultsOnLoad(
   const pending = new Map<string, ReturnType<typeof setTimeout>>();
   let disposed = false;
 
-  const applyDefaults = (viewportId: string, viewportInfo) => {
+  const applyDefaults = (viewportId: string, viewportInfo, lutPresentation) => {
     pending.delete(viewportId);
     if (disposed || cornerstoneViewportService.getViewportInfo(viewportId) !== viewportInfo) return;
     const viewport = cornerstoneViewportService.getCornerstoneViewport(viewportId);
@@ -50,11 +50,21 @@ export default function installPetDisplayDefaultsOnLoad(
     }
 
     const suvbw = imageId && metadataProvider.get('scalingModule', imageId)?.suvbw;
-    const range = getDefaultPetSuvVoiRange(series, suvbw);
+    const savedProperties = lutPresentation?.properties;
+    const savedRange = savedProperties instanceof Map && savedProperties.get(ptVolumeId)?.voiRange;
+    const range = savedRange || getDefaultPetSuvVoiRange(series, suvbw);
     const currentRange = properties?.voiRange;
     if (range && (currentRange?.lower !== range.lower || currentRange?.upper !== range.upper)) {
-      // 发送窗位事件以更新角标，初始化期间隔离跨检查同步，保留两侧各自的范围。
-      viewport.setProperties({ voiRange: range }, ptVolumeId);
+      if (viewportInfo.getViewportOptions?.()?.customViewportProps?.tmtvComparisonSide) {
+        viewport.setProperties({ voiRange: range }, ptVolumeId, true);
+        if (viewport.getVolumeId?.() === ptVolumeId) {
+          viewport.element?.dispatchEvent(
+            new CustomEvent('TMTV_ONE_UP_VOI_RESTORED', { detail: { range } })
+          );
+        }
+      } else {
+        viewport.setProperties({ voiRange: range }, ptVolumeId);
+      }
       changed = true;
     }
     if (changed) viewport.render();
@@ -62,7 +72,7 @@ export default function installPetDisplayDefaultsOnLoad(
 
   const { unsubscribe } = cornerstoneViewportService.subscribe(
     cornerstoneViewportService.EVENTS.VIEWPORT_VOLUMES_CHANGED,
-    ({ viewportInfo }) => {
+    ({ viewportInfo, lutPresentation }) => {
       if (disposed || !petToolGroups.has(viewportInfo?.getToolGroupId())) return;
       const viewportId = viewportInfo.getViewportId();
       const previous = pending.get(viewportId);
@@ -72,7 +82,7 @@ export default function installPetDisplayDefaultsOnLoad(
       comparison.setInitialPetVoiPending(viewportId, true);
       const timer = setTimeout(() => {
         try {
-          applyDefaults(viewportId, viewportInfo);
+          applyDefaults(viewportId, viewportInfo, lutPresentation);
         } catch (error) {
           console.warn('[TMTV] 无法应用 PET 首屏显示预设', error);
         } finally {

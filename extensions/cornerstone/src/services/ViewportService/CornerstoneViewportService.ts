@@ -1415,6 +1415,9 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
     const { displaySetService, viewportGridService } = this.servicesManager.services;
 
     const viewportInfo = this.getViewportInfo(viewport.id);
+    const isComparisonViewport = Boolean(
+      viewportInfo.getViewportOptions()?.customViewportProps?.tmtvComparisonSide
+    );
     const displaySetOptions = viewportInfo.getDisplaySetOptions();
     const displaySetUIDs = viewportGridService.getDisplaySetsUIDsForViewport(viewport.id);
     const displaySet = displaySetService.getDisplaySetByUID(displaySetUIDs[0]);
@@ -1502,7 +1505,8 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
       oldActorEntries = viewport.getActors?.() || [];
     } catch { /* ignore */ }
 
-    await viewport.setVolumes(volumeInputArray);
+    // 2026-12-24 功能说明：重建 Fusion/MIP 时阻止原生初始窗位同步到仍显示的 PET。
+    await viewport.setVolumes(volumeInputArray, false, isComparisonViewport);
     await this._addOverlayRepresentations(overlayProcessingResults);
     viewport.render();
 
@@ -1540,9 +1544,31 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
       });
     } catch { /* cleanup failed */ }
 
+    // 2026-12-24 功能说明：对比视口绑定体数据时本地恢复窗位，避免初始化事件驱动另一侧调窗。
+    const boundViewportData = viewportInfo.getViewportData();
     volumesProperties.forEach(({ properties, volumeId }) => {
       timeoutViewportCallback(() => {
-        viewport.setProperties(properties, volumeId);
+        if (isComparisonViewport) {
+          if (
+            this.getViewportInfo(viewport.id) !== viewportInfo ||
+            viewportInfo.getViewportData() !== boundViewportData ||
+            this.getCornerstoneViewport(viewport.id) !== viewport ||
+            !viewport.hasVolumeId(volumeId)
+          ) {
+            return;
+          }
+          const saved = presentations?.lutPresentation?.properties;
+          const savedProperties = saved instanceof Map ? saved.get(volumeId) : undefined;
+          viewport.setProperties({ ...properties, ...savedProperties }, volumeId, true);
+          const range = viewport.getProperties(volumeId)?.voiRange;
+          if (range && volumeId === viewport.getVolumeId()) {
+            viewport.element.dispatchEvent(
+              new CustomEvent('TMTV_ONE_UP_VOI_RESTORED', { detail: { range } })
+            );
+          }
+        } else {
+          viewport.setProperties(properties, volumeId);
+        }
         viewport.render();
       });
     });
@@ -1561,6 +1587,7 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
 
     this._broadcastEvent(this.EVENTS.VIEWPORT_VOLUMES_CHANGED, {
       viewportInfo,
+      lutPresentation: isComparisonViewport ? presentations?.lutPresentation : undefined,
     });
   }
 
@@ -1840,6 +1867,7 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
     }, this.gridResizeDelay);
   }
 
+  /** 2026-12-24 功能说明：对比视口应用已保存的 LUT 时仅更新本视口。 */
   private _setLutPresentation(
     viewport: Types.IStackViewport | Types.IVolumeViewport,
     lutPresentation: LutPresentation
@@ -1850,12 +1878,15 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
 
     const { properties } = lutPresentation;
     if (viewport instanceof BaseVolumeViewport) {
+      const suppressEvents = Boolean(
+        this.getViewportInfo(viewport.id)?.getViewportOptions()?.customViewportProps?.tmtvComparisonSide
+      );
       if (properties instanceof Map) {
         properties.forEach((propertiesEntry, volumeId) => {
-          viewport.setProperties(propertiesEntry, volumeId);
+          viewport.setProperties(propertiesEntry, volumeId, suppressEvents);
         });
       } else {
-        viewport.setProperties(properties);
+        viewport.setProperties(properties, undefined, suppressEvents);
       }
     } else {
       viewport.setProperties(properties);

@@ -277,6 +277,15 @@ describe('TMTV comparison interactions', () => {
     petScale = 240;
     pet.setCamera.mockClear();
 
+    const otherCT = viewports.get('followupCTAxial');
+    const otherPET = viewports.get('followupPTAxial');
+    otherCT.getCamera = () => ({ parallelScale: 150 });
+    otherCT.initialCamera = { parallelScale: 150 };
+    otherPET.getCamera = () => ({ parallelScale: 270 });
+    otherPET.initialCamera = { parallelScale: 270 };
+    otherPET.setCamera = jest.fn();
+    otherPET.render.mockClear();
+
     const petObserver = observers.find(observer =>
       observer.observe.mock.calls.some(([element]) => element === pet.element)
     );
@@ -285,6 +294,8 @@ describe('TMTV comparison interactions', () => {
     jest.advanceTimersByTime(200);
 
     expect(pet.setCamera).toHaveBeenCalledWith({ parallelScale: 100 });
+    expect(otherPET.setCamera).not.toHaveBeenCalled();
+    expect(otherPET.render).not.toHaveBeenCalled();
     comparison.reset();
     expect(petObserver.disconnect).toHaveBeenCalledTimes(1);
     jest.useRealTimers();

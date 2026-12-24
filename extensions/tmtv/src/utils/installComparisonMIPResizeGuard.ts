@@ -1,4 +1,11 @@
+import { COMPARISON_VIEWPORT_IDS_BY_SIDE } from './comparisonViewportIds';
+
 const MIP_VIEWPORT_IDS = ['baselineMIPSagittal', 'followupMIPSagittal'];
+const PET_VIEWPORT_IDS = new Set(['baselinePTAxial', 'followupPTAxial']);
+type Side = keyof typeof COMPARISON_VIEWPORT_IDS_BY_SIDE;
+const mipIdsForSides = (sides: Iterable<Side>) =>
+  new Set([...sides].map(side => `${side}MIPSagittal`));
+const comparisonViewportIds = new Set<string>(Object.values(COMPARISON_VIEWPORT_IDS_BY_SIDE).flat());
 const CAMERA_VECTOR_KEYS = ['focalPoint', 'position', 'viewUp', 'viewPlaneNormal'];
 
 const copyCameraTransform = camera => {
@@ -44,12 +51,12 @@ const restoreSynchronizers = synchronizers => {
 };
 
 export type ComparisonMIPResizeGuard = {
-  capture: () => void;
-  restore: () => void;
+  capture: (sides?: Iterable<Side>) => void;
+  restore: (sides?: Iterable<Side>) => void;
   dispose: () => void;
 };
 
-/** 2026-09-08 功能说明：跨布局重建保存 MIP 相机，并在 resize 期间保护旋转中心和朝向。 */
+/** 2026-12-24 功能说明：对比布局仅调整尺寸变化的视口，保护 MIP 旋转中心和朝向。 */
 export default function installComparisonMIPResizeGuard(
   servicesManager: any,
   isComparisonActive: () => boolean
@@ -57,10 +64,12 @@ export default function installComparisonMIPResizeGuard(
   const { cornerstoneViewportService, syncGroupService } = servicesManager?.services || {};
   const originalPerformResize = cornerstoneViewportService?.performResize;
   const savedTransforms = new Map<string, { transform: any; actorSignature: string | null }>();
+  let deferredResize: number | undefined;
 
-  const capture = () => {
+  const capture = (sides?: Iterable<Side>) => {
     if (!isComparisonActive()) return;
-    MIP_VIEWPORT_IDS.forEach(viewportId => {
+    const ids = sides ? mipIdsForSides(sides) : MIP_VIEWPORT_IDS;
+    ids.forEach(viewportId => {
       try {
         const viewport = cornerstoneViewportService?.getCornerstoneViewport?.(viewportId);
         const transform = copyCameraTransform(viewport?.getCamera?.());
@@ -76,10 +85,12 @@ export default function installComparisonMIPResizeGuard(
     });
   };
 
-  const restore = () => {
+  const restore = (sides?: Iterable<Side>) => {
     if (!isComparisonActive() || !savedTransforms.size) return;
-    const pending: { viewport: any; transform: any }[] = [];
+    const ids = sides && mipIdsForSides(sides);
+    const pending: { viewportId: string; viewport: any; transform: any }[] = [];
     savedTransforms.forEach(({ transform, actorSignature }, viewportId) => {
+      if (ids && !ids.has(viewportId)) return;
       try {
         const viewport = cornerstoneViewportService?.getCornerstoneViewport?.(viewportId);
         const currentSignature = getActorSignature(viewport);
@@ -89,12 +100,15 @@ export default function installComparisonMIPResizeGuard(
           !cameraTransformChanged(viewport.getCamera?.(), transform)
         )
           return;
-        pending.push({ viewport, transform });
+        pending.push({ viewportId, viewport, transform });
       } catch {
         // 尚未完成重建的视口等待下一次 Volume 或尺寸事件。
       }
     });
-    const synchronizers = pauseSynchronizers(syncGroupService, MIP_VIEWPORT_IDS);
+    const synchronizers = pauseSynchronizers(
+      syncGroupService,
+      pending.map(({ viewportId }) => viewportId)
+    );
     try {
       pending.forEach(({ viewport, transform }) => {
         viewport.setCamera?.(transform);
@@ -103,6 +117,90 @@ export default function installComparisonMIPResizeGuard(
     } finally {
       restoreSynchronizers(synchronizers);
     }
+  };
+
+  /** 2026-12-24 功能说明：复用 ContextPool 的尺寸更新，只对受影响的画布恢复呈现并提交绘制。 */
+  const resizeChangedViewports = (service, args) => {
+    const engine = service.renderingEngine;
+    const implementation = engine?._implementation;
+    if (
+      !implementation?.contextPool ||
+      typeof implementation._resizeVTKViewports !== 'function' ||
+      typeof service._getPositionPresentation !== 'function'
+    ) {
+      return false;
+    }
+
+    const viewports = engine.getViewports();
+    if (viewports.some(viewport => !comparisonViewportIds.has(viewport.id))) return false;
+    const pixelRatio = window.devicePixelRatio || 1;
+    const changed = viewports.filter(({ canvas, sWidth, sHeight }) => {
+      if (!canvas) return false;
+      const width = Math.round(canvas.clientWidth * pixelRatio);
+      const height = Math.round(canvas.clientHeight * pixelRatio);
+      return (
+        width >= 2 &&
+        height >= 2 &&
+        (canvas.width !== width ||
+          canvas.height !== height ||
+          (sWidth != null && sWidth !== width) ||
+          (sHeight != null && sHeight !== height))
+      );
+    });
+    if (!changed.length) return true;
+
+    // 引擎在已有绘制帧挂起时会跳过 resize，等该帧结束再按实际尺寸重算。
+    if (implementation._animationFrameSet) {
+      if (deferredResize === undefined) {
+        deferredResize = window.requestAnimationFrame(() => {
+          deferredResize = undefined;
+          if (isComparisonActive()) guardedPerformResize.apply(service, args);
+        });
+      }
+      return true;
+    }
+
+    const viewportIds = changed.map(viewport => viewport.id);
+    const synchronizers = pauseSynchronizers(syncGroupService, viewportIds);
+    try {
+      const presentations = changed.map(viewport => {
+        try {
+          // 2026-12-24 功能说明：复用 PET 视口调整大小时保留世界坐标相机，避免按切片引用再次跳层。
+          if (PET_VIEWPORT_IDS.has(viewport.id)) return undefined;
+          const presentation = service._getPositionPresentation(viewport.id);
+          if (presentation?.viewReference) delete presentation.viewReference.sliceIndex;
+          return presentation;
+        } catch {
+          // 新挂载的视口可能尚未绑定体数据，仍然需要更新画布尺寸。
+          return undefined;
+        }
+      });
+      // 原生 resize 按 backing canvas 查找尺寸变化；若只有引擎尺寸过期，先更新其离屏尺寸。
+      const staleEngineSizes = changed.filter(
+        ({ canvas, sWidth, sHeight }) =>
+          (canvas.width !== sWidth || canvas.height !== sHeight) &&
+          canvas.width === Math.round(canvas.clientWidth * pixelRatio) &&
+          canvas.height === Math.round(canvas.clientHeight * pixelRatio)
+      );
+      implementation._resizeVTKViewports(changed, true, false);
+      if (staleEngineSizes.length) {
+        for (const viewport of staleEngineSizes) {
+          viewport.sWidth = viewport.canvas.width;
+          viewport.sHeight = viewport.canvas.height;
+        }
+        implementation._resize(staleEngineSizes);
+      }
+      changed.forEach((viewport, index) => {
+        const positionPresentation = presentations[index];
+        if (positionPresentation) {
+          service.setPresentations(viewport.id, { positionPresentation });
+        }
+      });
+      engine.renderViewports(viewportIds);
+    } finally {
+      restoreSynchronizers(synchronizers);
+    }
+    return true;
   };
 
   const guardedPerformResize = function (...args) {
@@ -120,6 +218,11 @@ export default function installComparisonMIPResizeGuard(
     });
     const synchronizers = pauseSynchronizers(syncGroupService, [...currentTransforms.keys()]);
     try {
+      try {
+        if (resizeChangedViewports(this, args)) return;
+      } catch (error) {
+        console.warn('[TMTV] 按视口调整尺寸失败，恢复整网格尺寸。', error);
+      }
       return originalPerformResize.apply(this, args);
     } finally {
       currentTransforms.forEach(({ viewport, transform }) => {
@@ -139,6 +242,10 @@ export default function installComparisonMIPResizeGuard(
   if (typeof originalPerformResize === 'function')
     cornerstoneViewportService.performResize = guardedPerformResize;
   const dispose = () => {
+    if (deferredResize !== undefined) {
+      window.cancelAnimationFrame(deferredResize);
+      deferredResize = undefined;
+    }
     if (cornerstoneViewportService?.performResize === guardedPerformResize)
       cornerstoneViewportService.performResize = originalPerformResize;
     savedTransforms.clear();
