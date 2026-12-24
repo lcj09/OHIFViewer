@@ -244,35 +244,17 @@ function WorkList({
       return a.studyDate.localeCompare(b.studyDate);
     });
 
-    const selectedSeriesUids = [
-      baselineStudy.ctSeriesUid,
-      baselineStudy.ptSeriesUid,
-      followupStudy.ctSeriesUid,
-      followupStudy.ptSeriesUid,
-    ].filter(Boolean);
-
-    const query = new URLSearchParams();
-    if (filterValues.configUrl) {
-      query.append('configUrl', filterValues.configUrl);
+    // 2026-12-23 功能说明：只在地址中写入两侧各自的检查、CT 和 PET UID。
+    const query = utils.createTmtvCompareQuery(baselineStudy, followupStudy);
+    if (!query) {
+      showCompareWarning('选中的检查或序列 UID 无效，请重新选择后再对比。');
+      return;
     }
-    query.append(
-      'StudyInstanceUIDs',
-      `${baselineStudy.studyInstanceUid},${followupStudy.studyInstanceUid}`
-    );
-    query.append('initialSeriesInstanceUID', selectedSeriesUids.join(','));
-    query.append('tmtvbaselinestudyinstanceuid', baselineStudy.studyInstanceUid);
-    query.append(
-      'tmtvbaselineseriesinstanceuids',
-      [baselineStudy.ctSeriesUid, baselineStudy.ptSeriesUid].filter(Boolean).join(',')
-    );
-    query.append('tmtvfollowupstudyinstanceuid', followupStudy.studyInstanceUid);
-    query.append(
-      'tmtvfollowupseriesinstanceuids',
-      [followupStudy.ctSeriesUid, followupStudy.ptSeriesUid].filter(Boolean).join(',')
-    );
-    query.append('hangingProtocolId', '@ohif/extension-tmtv.hangingProtocolModule.ptCTCompare');
-    query.append('stageId', 'tmtv-comparison-2x4');
     preserveQueryParameters(query);
+    query.delete('hangingProtocolId');
+    if (filterValues.configUrl) {
+      query.set('configUrl', filterValues.configUrl);
+    }
 
     const tmtvMode = appConfig.loadedModes?.find(m => m.routeName === 'tmtv');
     if (tmtvMode) {

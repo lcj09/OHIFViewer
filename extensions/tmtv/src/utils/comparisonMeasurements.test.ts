@@ -2,6 +2,7 @@ import { cache, getEnabledElement, metaData } from '@cornerstonejs/core';
 import { annotation as csAnnotation } from '@cornerstonejs/tools';
 import comparisonService from '../services/TMTVComparisonService';
 import FrameOfReferenceSpecificAnnotationManager from '@cornerstonejs/tools/stateManagement/annotation/FrameOfReferenceSpecificAnnotationManager';
+import filterAnnotationsWithinSlice from '@cornerstonejs/tools/utilities/planar/filterAnnotationsWithinSlice';
 import getSOPInstanceAttributes from '../../../cornerstone/src/utils/measurementServiceMappings/utils/getSOPInstanceAttributes';
 import {
   clearTMTVMeasurements,
@@ -12,7 +13,9 @@ import {
 
 jest.mock('@cornerstonejs/core', () => ({
   eventTarget: { addEventListener: jest.fn() },
+  CONSTANTS: { EPSILON: 1e-3 },
   Enums: { Events: { IMAGE_VOLUME_MODIFIED: 'volume-modified' } },
+  utilities: { isEqual: jest.fn() },
   cache: { getVolume: jest.fn() },
   getEnabledElement: jest.fn(),
   metaData: { get: jest.fn() },
@@ -83,6 +86,7 @@ describe('TMTV comparison measurement ownership', () => {
     );
     displaySets = {
       baselineCTAxial: [{ StudyInstanceUID: 'study-a' }],
+      baselinePTAxial: [{ StudyInstanceUID: 'study-a' }],
       baselineFusionAxial: [{ StudyInstanceUID: 'study-a' }, { StudyInstanceUID: 'study-a' }],
       followupCTAxial: [{ StudyInstanceUID: 'study-b' }],
     };
@@ -149,6 +153,7 @@ describe('TMTV comparison measurement ownership', () => {
     const filter = tools[name].filterInteractableAnnotationsForElement;
     expect(filter({ id: 'baselineCTAxial' }, annotations)).toEqual([annotations[0]]);
     expect(filter({ id: 'followupCTAxial' }, annotations)).toEqual([annotations[1]]);
+    expect(filter({ id: 'baselinePTAxial' }, annotations)).toEqual([annotations[0]]);
     expect(filter({ id: 'baselineFusionAxial' }, annotations)).toEqual([annotations[0]]);
     expect(annotations).toHaveLength(2);
   });
@@ -179,6 +184,50 @@ describe('TMTV comparison measurement ownership', () => {
     expect(visible).toEqual([annotations[0]]);
     manager.removeAnnotation(visible[0].annotationUID);
     expect(manager.getAnnotations('shared-for', 'Length')).toEqual([annotations[1]]);
+  });
+
+  it.each([
+    ['shared-for', true],
+    ['pet-for', false],
+  ])('uses the native reference frame lookup for PET with frame %s', (petFrame, petVisible) => {
+    const manager = new FrameOfReferenceSpecificAnnotationManager('test-manager');
+    const [length] = annotations;
+    manager.addAnnotation(length);
+    isolation = installComparisonMeasurementIsolation(servicesManager);
+    const filter = tools.Length.filterInteractableAnnotationsForElement;
+    const visible = (id, frame) => filter({ id }, manager.getAnnotations(frame, 'Length'));
+
+    expect(visible('baselineCTAxial', 'shared-for')).toEqual([length]);
+    expect(visible('baselineFusionAxial', 'shared-for')).toEqual([length]);
+    expect(visible('baselinePTAxial', petFrame)).toEqual(petVisible ? [length] : []);
+  });
+
+  it.each([
+    [0, true],
+    [1.9, true],
+    [2, false],
+    [2.1, false],
+  ])('uses the native PET slice cutoff at %s mm from the measurement', (petOffset, petVisible) => {
+    const [measurement] = annotations;
+    const length = {
+      ...measurement,
+      metadata: { ...measurement.metadata, viewPlaneNormal: [0, 0, 1] },
+      isVisible: true,
+    };
+    tools.Length.filterInteractableAnnotationsForElement = ({ id }, items) => {
+      const isPET = id === 'baselinePTAxial';
+      return filterAnnotationsWithinSlice(
+        items,
+        { viewPlaneNormal: [0, 0, 1], focalPoint: [0, 0, isPET ? petOffset : 0] },
+        isPET ? 4 : 2
+      );
+    };
+    isolation = installComparisonMeasurementIsolation(servicesManager);
+    const filter = tools.Length.filterInteractableAnnotationsForElement;
+
+    expect(filter({ id: 'baselineCTAxial' }, [length])).toEqual([length]);
+    expect(filter({ id: 'baselineFusionAxial' }, [length])).toEqual([length]);
+    expect(filter({ id: 'baselinePTAxial' }, [length])).toEqual(petVisible ? [length] : []);
   });
 
   it('retains separate study references through the existing OHIF measurement mapping', () => {

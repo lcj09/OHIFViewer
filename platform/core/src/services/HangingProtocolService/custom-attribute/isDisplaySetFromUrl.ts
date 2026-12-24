@@ -1,4 +1,5 @@
 import { getSplitParam } from '../../../utils';
+import { expandTmtvCompareQuery } from '../../../utils/tmtvCompareQuery';
 
 /** Indicates if the given display set is the one specified in the
  * displaySet parameter in the URL
@@ -7,7 +8,8 @@ import { getSplitParam } from '../../../utils';
  *    initialSOPInstanceUID
  */
 const isDisplaySetFromUrl = (displaySet): boolean => {
-  const params = new URLSearchParams(window.location.search);
+  const params = expandTmtvCompareQuery(new URLSearchParams(window.location.search));
+  if (!params) return false;
   const initialSeriesInstanceUID = getSplitParam('initialseriesinstanceuid', params);
   const initialSOPInstanceUID = getSplitParam('initialsopinstanceuid', params);
   if (!initialSeriesInstanceUID && !initialSOPInstanceUID) {

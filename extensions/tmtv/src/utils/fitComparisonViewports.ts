@@ -5,6 +5,9 @@ const validScale = value => Number.isFinite(value) && value > 0;
 const getActorId = actor => actor?.referencedId || actor?.uid;
 
 const isLabelmapActor = actor => /(?:^|-)Labelmap(?:-|$)/i.test(String(actor?.uid || ''));
+const isPoint3 = (point): point is number[] =>
+  point?.length === 3 && Array.from(point).every(Number.isFinite);
+const dot = (first, second) => first.reduce((sum, value, axis) => sum + value * second[axis], 0);
 
 const scalesDiffer = (first, second) =>
   !validScale(first) ||
@@ -107,6 +110,43 @@ export function getComparisonFitSignature(viewport: any): string | null {
   return `${actorIds.join('|')}@${width}x${height}`;
 }
 
+/** 2026-12-24 功能说明：初始 fit 后对齐同侧切面，保留 PET/Fusion 各自的平面内中心。 */
+function alignInitialSlice(ctViewport, viewport) {
+  const frame = ctViewport?.getFrameOfReferenceUID?.();
+  if (!frame || frame !== viewport.getFrameOfReferenceUID?.()) return false;
+
+  const anchor = ctViewport.getCamera?.();
+  const camera = viewport.getCamera?.();
+  const normal = camera?.viewPlaneNormal;
+  if (
+    !isPoint3(normal) ||
+    !isPoint3(anchor?.viewPlaneNormal) ||
+    Math.abs(dot(normal, anchor.viewPlaneNormal)) < 0.999999 ||
+    !isPoint3(anchor?.focalPoint) ||
+    !isPoint3(camera?.focalPoint) ||
+    !isPoint3(camera?.position)
+  ) {
+    return false;
+  }
+
+  const distance = dot(normal, anchor.focalPoint) - dot(normal, camera.focalPoint);
+  if (Math.abs(distance) < 1e-6) return false;
+  const shift = point => point.map((value, axis) => value + distance * normal[axis]);
+  const focalPoint = shift(camera.focalPoint);
+  const volume = viewport.getImageData?.();
+  const index = volume?.imageData?.worldToIndex?.(focalPoint);
+  if (
+    !isPoint3(index) ||
+    !isPoint3(volume?.dimensions) ||
+    index.some((value, axis) => value < -0.5 || value > volume.dimensions[axis] - 0.5)
+  ) {
+    return false;
+  }
+
+  viewport.setCamera({ focalPoint, position: shift(camera.position) }, true);
+  return true;
+}
+
 /**
  * 2026-09-01 功能说明：布局稳定后重做对比视口 fit；PET/Fusion/MIP 全部使用同检查
  * CT 的物理显示尺度。执行期间暂停同步器，避免初始化事件回传。
@@ -171,12 +211,20 @@ export default function fitComparisonViewports(
       for (const suffix of ['PTAxial', 'FusionAxial', 'MIPSagittal']) {
         const viewport = getViewport(`${side}${suffix}`);
         if (!viewport || !getComparisonFitSignature(viewport)) continue;
-        const scale = viewport.getCamera?.()?.parallelScale;
-        if (validScale(scale) && Math.abs(scale - ctScale) <= Number.EPSILON * Math.max(1, ctScale))
-          continue;
         try {
-          viewport.setCamera({ parallelScale: ctScale }, true);
-          changedViewports.add(viewport);
+          if (
+            (suffix === 'PTAxial' || suffix === 'FusionAxial') &&
+            (fittedNow.has(ctViewport) || fittedViewports.has(ctViewport)) &&
+            (fittedNow.has(ctViewport) || fittedNow.has(viewport)) &&
+            alignInitialSlice(ctViewport, viewport)
+          ) {
+            changedViewports.add(viewport);
+          }
+          const scale = viewport.getCamera?.()?.parallelScale;
+          if (!validScale(scale) || Math.abs(scale - ctScale) > Number.EPSILON * Math.max(1, ctScale)) {
+            viewport.setCamera({ parallelScale: ctScale }, true);
+            changedViewports.add(viewport);
+          }
         } catch {
           fittedNow.delete(viewport);
         }

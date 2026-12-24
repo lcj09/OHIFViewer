@@ -128,10 +128,10 @@ export async function defaultRouteInit(
 
   // is displaysets from URL and has initialSOPInstanceUID or initialSeriesInstanceUID
   // then we need to wait for all display sets to be retrieved before applying the hanging protocol
-  const params = new URLSearchParams(window.location.search);
+  const params = utils.expandTmtvCompareQuery(new URLSearchParams(window.location.search));
 
-  const initialSeriesInstanceUID = getSplitParam('initialseriesinstanceuid', params);
-  const initialSOPInstanceUID = getSplitParam('initialsopinstanceuid', params);
+  const initialSeriesInstanceUID = params && getSplitParam('initialseriesinstanceuid', params);
+  const initialSOPInstanceUID = params && getSplitParam('initialsopinstanceuid', params);
 
   let displaySetFromUrl = false;
   if (initialSeriesInstanceUID || initialSOPInstanceUID) {

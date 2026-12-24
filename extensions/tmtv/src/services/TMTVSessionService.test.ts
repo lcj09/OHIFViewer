@@ -1,5 +1,9 @@
 import sessionService from './TMTVSessionService';
 
+jest.mock('@ohif/core', () => ({
+  utils: jest.requireActual('../../../../platform/core/src/utils/tmtvCompareQuery'),
+}));
+
 jest.mock('./TMTVComparisonService', () => {
   let state = { isComparisonMode: false, activeSide: 'baseline', activeViewportId: null };
   let protocolActive = false;
@@ -126,6 +130,15 @@ describe('TMTVSessionService', () => {
     expect(sessionService.getActiveSession()).toEqual(
       expect.objectContaining({ side: 'followup', segmentationIds: ['seg-b'] })
     );
+  });
+
+  it('uses the short link order for baseline and follow-up session ownership', () => {
+    comparison.configure({ protocolActive: true, isComparisonMode: true });
+    window.history.replaceState({}, '', '/tmtv?tmtvCompare=2.1_2.2_2.3-1.1_1.2_1.3');
+    sessionService.init(manager);
+
+    expect(sessionService.getSession('baseline').studyInstanceUID).toBe('2.1');
+    expect(sessionService.getSession('followup').studyInstanceUID).toBe('1.1');
   });
 
   it('clears only the reused side when route ownership changes', () => {

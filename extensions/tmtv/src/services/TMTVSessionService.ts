@@ -1,3 +1,4 @@
+import { utils } from '@ohif/core';
 import comparisonService, {
   type TMTVComparisonSide,
 } from './TMTVComparisonService';
@@ -198,7 +199,8 @@ class TMTVSessionService {
   private getStudyUIDForSide(side: TMTVSessionSide): string | null {
     if (typeof window === 'undefined') return null;
 
-    const query = new URLSearchParams(window.location.search);
+    const query = utils.expandTmtvCompareQuery(new URLSearchParams(window.location.search));
+    if (!query) return null;
     const studyUIDs = (query.get('StudyInstanceUIDs') || '')
       .split(',')
       .map(uid => uid.trim())

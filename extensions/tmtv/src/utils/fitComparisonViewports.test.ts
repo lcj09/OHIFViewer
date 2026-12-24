@@ -15,7 +15,7 @@ describe('fitComparisonViewports', () => {
       resetCamera: jest.fn(() => {
         camera = { parallelScale: fitScale };
       }),
-      setCamera: jest.fn((patch, storeAsInitialCamera) => {
+      setCamera: jest.fn(patch => {
         camera = { ...camera, ...patch };
       }),
       initialCamera: { parallelScale: fitScale },
@@ -84,6 +84,50 @@ describe('fitComparisonViewports', () => {
     ct.element.clientWidth = 600;
     expect(fitComparisonViewports(servicesManager, fitted)).toBe(true);
     expect(ct.resetCamera).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['shared frame and covered plane', 'frame', 10, [0, 0, 1], 10],
+    ['CT plane outside PET coverage', 'frame', 30, [0, 0, 1], 5],
+    ['different frame of reference', 'other-frame', 10, [0, 0, 1], 5],
+    ['different orientation', 'frame', 10, [1, 0, 0], 5],
+  ])('fits the PET initial slice with %s', (_name, petFrame, ctZ, petNormal, expectedZ) => {
+    const ct = makeViewport('baselineCTAxial', 100);
+    const pet = makeViewport('baselinePTAxial', 150);
+    const ctViewport = {
+      ...ct,
+      getFrameOfReferenceUID: () => 'frame',
+      getCamera: () => ({
+        ...ct.getCamera(),
+        focalPoint: [10, 12, ctZ],
+        viewPlaneNormal: [0, 0, 1],
+      }),
+    };
+    let petSlice = { focalPoint: [7, 9, 5], position: [7, 9, 95], viewPlaneNormal: petNormal };
+    const petViewport = {
+      ...pet,
+      getFrameOfReferenceUID: () => petFrame,
+      getImageData: () => ({
+        dimensions: [20, 20, 20],
+        imageData: { worldToIndex: point => point },
+      }),
+      getCamera: () => ({ ...pet.getCamera(), ...petSlice }),
+      setCamera: jest.fn(patch => {
+        petSlice = { ...petSlice, ...patch };
+        pet.setCamera(patch);
+      }),
+    };
+    const viewports = new Map<string, unknown>([[ct.id, ctViewport], [pet.id, petViewport]]);
+    const servicesManager = {
+      services: {
+        cornerstoneViewportService: { getCornerstoneViewport: id => viewports.get(id) },
+      },
+    };
+
+    expect(fitComparisonViewports(servicesManager, new WeakMap())).toBe(true);
+    expect(petViewport.getCamera().focalPoint).toEqual([7, 9, expectedZ]);
+    expect(petViewport.getCamera().position).toEqual([7, 9, expectedZ + 90]);
+    expect(petViewport.getCamera().parallelScale).toBe(100);
   });
 
   it('does not refit when only a labelmap overlay actor is added', () => {

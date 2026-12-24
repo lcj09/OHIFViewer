@@ -9,6 +9,7 @@ jest.mock('@cornerstonejs/core', () => ({
   utilities: {
     getClosestImageId: jest.fn(() => 'pet-slice'),
     getViewportsWithVolumeId: jest.fn(),
+    transformWorldToIndexContinuous: jest.fn((_image, point) => point),
     getVolumeId: (targetId: string) => targetId.slice('volumeId:'.length).split('?')[0],
   },
 }));
@@ -32,7 +33,14 @@ const petId = 'volumeId:pet?sliceIndex=5';
 // 2026-12-16 模拟 CT 为主的融合视口，以及互不相同的 CT、PET 体素和既有缓存。
 function setup(toolName: string, primary = 'ct') {
   const ct = { metadata: { Modality: 'CT' }, voxelManager: {}, imageData: {}, value: -300 };
-  const pet = { metadata: { Modality: 'PT' }, voxelManager: {}, imageData: {}, value: 4.5 };
+  const pet = {
+    metadata: { Modality: 'PT' },
+    voxelManager: {},
+    imageData: {},
+    value: 4.5,
+    imageIds: ['pet-first-slice', 'pet-slice'],
+    dimensions: [20, 20, 2],
+  };
   const imageOf = (id: string) => (id === 'ct' ? ct : id === 'pet' ? pet : undefined);
   jest.mocked(cache.getVolume).mockImplementation(imageOf as never);
   const camera = { viewPlaneNormal: [0, 0, 1], viewUp: [0, -1, 0] };
@@ -48,7 +56,7 @@ function setup(toolName: string, primary = 'ct') {
   const enabled = { viewport, renderingEngine: { id: 'engine' } };
   jest.mocked(getEnabledElement).mockReturnValue(enabled as never);
   jest.mocked(utilities.getViewportsWithVolumeId).mockReturnValue([viewport] as never);
-  const ctStats = { Modality: 'CT', mean: -300 };
+  const ctStats = { Modality: 'CT', mean: -300, area: 8 };
   const data = {
     handles: {
       points: [
@@ -56,7 +64,7 @@ function setup(toolName: string, primary = 'ct') {
         [6, 4, 0],
       ],
     },
-    cachedStats: { [ctId]: ctStats } as Record<string, { Modality: string; mean: number }>,
+    cachedStats: { [ctId]: ctStats } as Record<string, { Modality: string; mean?: number }>,
   };
   const roi = { data, metadata: { referencedImageId: 'ct-slice' }, invalidated: false };
   jest.mocked(annotation.state.getAnnotations).mockReturnValue([roi] as never);
@@ -69,6 +77,7 @@ function setup(toolName: string, primary = 'ct') {
       const image = this.getTargetImageData(id);
       input.data.cachedStats[id] = {
         Modality: image.metadata.Modality,
+        area: 8,
         modalityUnit: 'SUV',
         mean: image.value,
         min: 0,
@@ -83,6 +92,8 @@ function setup(toolName: string, primary = 'ct') {
       getTextLines: jest.fn<string[], [typeof data, string]>(() => ['Area: 8 mm²']),
     },
     getToolName: () => toolName,
+    getTargetId: () => viewport.getViewReferenceId(),
+    getReferencedImageId: jest.fn(),
     getTargetImageData: originalGetTargetImageData,
     _calculateCachedStats: calculate,
     renderAnnotation: () => tool.configuration.getTextLines(data, viewport.getViewReferenceId()),
@@ -154,6 +165,32 @@ it('does not display old PET statistics until the current PET target is recomput
   await Promise.resolve();
   expect(data.cachedStats[petId].mean).toBe(4.5);
   expect(Reflect.apply(tool.renderAnnotation, tool, [enabled])).toEqual(['Area: 8 mm²']);
+});
+
+it('looks up the closest ellipse reference at a PET layer midpoint without using an unrelated slice', () => {
+  const { tool, viewport, pet } = setup('EllipticalROI', 'pet');
+  const point = [3, 4, 0.5];
+  const normal = [0, 0, 1];
+  expect(tool.getReferencedImageId(viewport, point, normal)).toBe('pet-slice');
+  expect(utilities.getClosestImageId).toHaveBeenCalledWith(pet, point, normal, { ignoreSpacing: true });
+  jest.mocked(utilities.getClosestImageId).mockClear();
+  expect(tool.getReferencedImageId(viewport, [3, 4, 1.51], normal)).toBeUndefined();
+  expect(utilities.getClosestImageId).not.toHaveBeenCalled();
+});
+
+it('explains missing ellipse values for CT outside its bounds and keeps the valid PET results', async () => {
+  const { tool, enabled, data } = setup('EllipticalROI');
+  data.cachedStats[ctId] = { Modality: 'CT' };
+  const render = () => Reflect.apply(tool.renderAnnotation, tool, [enabled]);
+  expect(render()).toEqual(['椭圆超出图像范围']);
+  await Promise.resolve();
+  expect(render()).toEqual([
+    '椭圆超出图像范围',
+    'Mean: 4.5 SUV',
+    'Max: 5 SUV',
+    'Min: 0 SUV',
+    'Std Dev: 1.2 SUV',
+  ]);
 });
 
 it('drops pending work after the viewport or its annotation is removed', async () => {

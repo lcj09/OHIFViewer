@@ -30,22 +30,34 @@ export default function ModeRoute({
   // The react router DOM placeholder map (see https://reactrouter.com/en/main/hooks/use-params).
   const params = useParams();
   // The URL's query search parameters where the keys casing is maintained
-  const query = useSearchParams();
+  const urlQuery = useSearchParams();
+  // 2026-12-23 功能说明：所有短链接读取消费者统一以 URL 查询部分为准，避免 hash 覆盖检查配对。
+  const query =
+    mode.routeName === 'tmtv'
+      ? utils.expandTmtvCompareQuery(urlQuery, new URLSearchParams(location.search))
+      : urlQuery;
+  const isCompactComparison = query !== null && query !== urlQuery;
 
   const navigate = useNavigate();
 
-  mode?.onModeInit?.({
-    servicesManager,
-    extensionManager,
-    commandsManager,
-    appConfig,
-    query,
-  });
+  if (query) {
+    mode?.onModeInit?.({
+      servicesManager,
+      extensionManager,
+      commandsManager,
+      appConfig,
+      query,
+    });
+  }
 
   // The URL's query search parameters where the keys are all lower case.
   const lowerCaseSearchParams = useSearchParams({ lowerCaseKeys: true });
 
-  const [studyInstanceUIDs, setStudyInstanceUIDs] = useState(null);
+  const [initializedStudies, setInitializedStudies] = useState<{
+    location: typeof location;
+    uids: string[];
+  } | null>(null);
+  const studyInstanceUIDs = initializedStudies?.location === location ? initializedStudies.uids : null;
 
   const [refresh, setRefresh] = useState(false);
   const [ExtensionDependenciesLoaded, setExtensionDependenciesLoaded] = useState(false);
@@ -69,7 +81,9 @@ export default function ModeRoute({
 
   const { extensions, sopClassHandlers, hangingProtocol } = mode;
 
-  const runTimeHangingProtocolId = lowerCaseSearchParams.get('hangingprotocolid');
+  const runTimeHangingProtocolId = isCompactComparison
+    ? query.get('hangingProtocolId')
+    : lowerCaseSearchParams.get('hangingprotocolid');
   const runTimeStageId = lowerCaseSearchParams.get('stageid');
   const token = lowerCaseSearchParams.get('token');
 
@@ -114,21 +128,31 @@ export default function ModeRoute({
   }, []);
 
   useEffect(() => {
+    if (!query) {
+      navigate('/notfoundstudy', { replace: true });
+      return;
+    }
     if (!ExtensionDependenciesLoaded) {
       return;
     }
 
+    let cancelled = false;
     // Todo: this should not be here, data source should not care about params
-    const initializeDataSource = async (params, query) => {
+    const initializeDataSource = async () => {
       await dataSource.initialize({
         params,
         query,
       });
-      setStudyInstanceUIDs(dataSource.getStudyInstanceUIDs({ params, query }));
+      if (cancelled) return;
+      const uids = isCompactComparison
+        ? getSplitParam('studyinstanceuids', query)
+        : dataSource.getStudyInstanceUIDs({ params, query });
+      setInitializedStudies({ location, uids });
     };
 
-    initializeDataSource(params, query);
+    void initializeDataSource();
     return () => {
+      cancelled = true;
       layoutTemplateData.current = null;
     };
   }, [location, ExtensionDependenciesLoaded]);

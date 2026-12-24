@@ -148,7 +148,7 @@ function modeFactory({ modeConfiguration }) {
       });
 
       // Init Default and SR ToolGroups  1初始化工作组（PT  CT FUSION MIP）
-      initToolGroups(toolNames, Enums, toolGroupService, commandsManager);
+      unsubscriptions.push(...initToolGroups(toolNames, Enums, toolGroupService, commandsManager));
       const sliceScroll = installStreamingSliceScroll(
         cornerstoneViewportService,
         [toolGroupIds.CT, toolGroupIds.PT, toolGroupIds.Fusion]

@@ -2,6 +2,7 @@ import { MIN_SEGMENTATION_DRAWING_RADIUS, MAX_SEGMENTATION_DRAWING_RADIUS } from
 import { PlanarFreehandROITool, CrosshairsTool } from '@cornerstonejs/tools'; // [2026-05-11 新增] 导入CrosshairsTool，用于修补mouseMoveCallback崩溃问题
 import { getRenderingEngine } from '@cornerstonejs/core'; // [2026-05-20 新增] 用于获取视口实例以重置相机旋转
 import { configureTmtvRoiMeasurement } from '../../../extensions/tmtv/src/utils/fusionMeasurementText';
+import installTmtvEllipseInteraction from '../../../extensions/tmtv/src/utils/installTmtvEllipseInteraction';
 import { roiMeasurementConfiguration } from '../../../extensions/cornerstone/src/utils/roiMeasurementConfiguration';
 
 // [2026-05-11 修改] 工具组ID定义
@@ -208,6 +209,7 @@ function _initToolGroups(toolNames, Enums, toolGroupService, commandsManager) {
     toolNames.CircleROI,
     toolNames.SphereROI,
   ];
+  const ellipseCleanups = [];
   for (const groupId of roiToolGroupIds) {
     const group = toolGroupService.getToolGroup(groupId);
     const csToolGroup = group?._toolGroup || group;
@@ -215,6 +217,9 @@ function _initToolGroups(toolNames, Enums, toolGroupService, commandsManager) {
       const tool = csToolGroup?.getToolInstance(toolName);
       if (tool?.configuration?.getTextLines) {
         configureTmtvRoiMeasurement(tool, groupId === toolGroupIds.Fusion);
+        if (toolName === toolNames.EllipticalROI) {
+          ellipseCleanups.push(installTmtvEllipseInteraction(tool));
+        }
       }
     }
   }
@@ -725,10 +730,11 @@ function _initToolGroups(toolNames, Enums, toolGroupService, commandsManager) {
       });
     }
   } catch (_) {}
+  return ellipseCleanups;
 }
 
 function initToolGroups(toolNames, Enums, toolGroupService, commandsManager) {
-  _initToolGroups(toolNames, Enums, toolGroupService, commandsManager);
+  return _initToolGroups(toolNames, Enums, toolGroupService, commandsManager);
 }
 
 export default initToolGroups;

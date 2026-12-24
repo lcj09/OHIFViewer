@@ -14,6 +14,7 @@ import {
 
 type RoiStats = {
   Modality?: string;
+  area?: number;
   modalityUnit?: string;
   mean?: number;
   max?: number;
@@ -36,6 +37,20 @@ function getVolumeId(targetId: string) {
 
 function isPetVolume(volumeId?: string) {
   return volumeId && cache.getVolume(volumeId)?.metadata?.Modality === 'PT';
+}
+
+/** 2026-12-24 功能说明：在体积覆盖范围内用最近的原始层承载 ROI 引用，包含 CT/PET 层中心的中点。 */
+function getRoiReferenceImageId(
+  volume: Types.IImageVolume | undefined,
+  point: Types.Point3,
+  normal: Types.Point3
+) {
+  if (!volume?.imageData || !volume.imageIds?.length || !point || !normal) return;
+  const index = coreUtils.transformWorldToIndexContinuous(volume.imageData, point);
+  const sliceCount = volume.dimensions?.[2];
+  if (!Number.isFinite(sliceCount) || sliceCount < 1 || !Number.isFinite(index?.[2])) return;
+  if (index[2] < -0.5 || index[2] > sliceCount - 0.5) return;
+  return coreUtils.getClosestImageId(volume, point, normal, { ignoreSpacing: true });
 }
 
 /** 2026-12-16 功能说明：按目标体积 ID 读取图像和体素，即使首个匹配视口是 CT 为主的融合视口。 */
@@ -69,6 +84,7 @@ export function configureTmtvRoiMeasurement(tool, showFusionStats: boolean) {
   const originalCalculate = tool._calculateCachedStats;
   const originalRender = tool.renderAnnotation;
   const originalGetTextLines = tool.configuration.getTextLines;
+  const originalGetReferencedImageId = tool.getReferencedImageId;
   const toolName: string = tool.getToolName();
   const pending = new WeakMap<RoiData, Set<string>>();
   let rendering: Types.IEnabledElement | undefined;
@@ -77,6 +93,16 @@ export function configureTmtvRoiMeasurement(tool, showFusionStats: boolean) {
     const volumeId = getVolumeId(targetId);
     return volumeId ? getVolumeImageData(volumeId) : originalGetImageData.call(this, targetId);
   };
+
+  if (toolName === 'EllipticalROI') {
+    tool.getReferencedImageId = function (viewport, point, normal, viewUp) {
+      if (!(viewport instanceof BaseVolumeViewport)) {
+        return originalGetReferencedImageId.call(this, viewport, point, normal, viewUp);
+      }
+      const volumeId = getVolumeId(this.getTargetId(viewport));
+      return volumeId ? getRoiReferenceImageId(cache.getVolume(volumeId), point, normal) : undefined;
+    };
+  }
 
   tool._calculateCachedStats = function (annotation, ...args) {
     const previous = { ...annotation.data.cachedStats };
@@ -153,8 +179,10 @@ export function configureTmtvRoiMeasurement(tool, showFusionStats: boolean) {
           annotation.data.handles?.points?.[0] || annotation.data.contour?.polyline?.[0];
         if (!point) return;
         const referencedImageId =
-          coreUtils.getClosestImageId(petVolume, point, camera.viewPlaneNormal) ||
-          petVolume.imageIds?.[0];
+          toolName === 'EllipticalROI'
+            ? getRoiReferenceImageId(petVolume, point, camera.viewPlaneNormal)
+            : coreUtils.getClosestImageId(petVolume, point, camera.viewPlaneNormal) ||
+              petVolume.imageIds?.[0];
         const snapshot = {
           ...annotation,
           invalidated: false,
@@ -217,7 +245,11 @@ export function configureTmtvRoiMeasurement(tool, showFusionStats: boolean) {
     // 当前 PET 目标的缓存未经源体积验证时，等待原生工具重算后再显示。
     if (isPetTarget && !verifiedPetStats.has(cachedStats[targetId])) return [];
     const lines = originalGetTextLines.call(this, data, targetId);
-    const baseLines = Array.isArray(lines) ? lines : [];
+    const targetStats = cachedStats[targetId];
+    // 原生椭圆统计在边界外只返回 Modality，保留轮廓并说明当前体积没有统计值。
+    const outsideVolume =
+      toolName === 'EllipticalROI' && targetStats.Modality && !('area' in targetStats);
+    const baseLines = outsideVolume ? ['椭圆超出图像范围'] : [...(Array.isArray(lines) ? lines : [])];
     if (isPetTarget || !petStats) return baseLines;
 
     const { mean, max, min, stdDev, modalityUnit, suvMean, suvMax, suvMin } = petStats;

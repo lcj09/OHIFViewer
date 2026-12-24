@@ -41,6 +41,7 @@ import {
   instancesSortCriteria,
 } from './sortStudy';
 import { splitComma, getSplitParam } from './splitComma';
+import { createTmtvCompareQuery, expandTmtvCompareQuery } from './tmtvCompareQuery';
 import { createStudyBrowserTabs } from './createStudyBrowserTabs';
 import { sopClassDictionary } from './sopClassDictionary';
 import * as MeasurementFilters from './measurementFilters';
@@ -99,6 +100,8 @@ const utils = {
   downloadCSVReport,
   splitComma,
   getSplitParam,
+  createTmtvCompareQuery,
+  expandTmtvCompareQuery,
   generateAcceptHeader,
   createStudyBrowserTabs,
   MeasurementFilters,
