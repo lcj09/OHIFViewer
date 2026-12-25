@@ -63,10 +63,18 @@ export async function defaultRouteInit(
 
   const unsubscriptions = [];
   const issuedWarningSeries = [];
+  let instanceSubscriptionActive = true;
   const { unsubscribe: instanceAddedUnsubscribe } = DicomMetadataStore.subscribe(
     DicomMetadataStore.EVENTS.INSTANCES_ADDED,
     function ({ StudyInstanceUID, SeriesInstanceUID, madeInClient = false }) {
+      // 2026-12-24 功能说明：即使事件已经开始广播，失效路由也不能继续创建显示集。
+      if (signal?.aborted || !instanceSubscriptionActive) {
+        return;
+      }
       const seriesMetadata = DicomMetadataStore.getSeries(StudyInstanceUID, SeriesInstanceUID);
+      if (!seriesMetadata?.instances?.length) {
+        return;
+      }
 
       // checks if the series filter was used, if it exists
       const seriesInstanceUIDs = filters?.seriesInstanceUID;
@@ -85,25 +93,26 @@ export async function defaultRouteInit(
         });
       }
 
-      displaySetService.makeDisplaySets(seriesMetadata.instances, { madeInClient });
+      if (!signal?.aborted && instanceSubscriptionActive) {
+        displaySetService.makeDisplaySets(seriesMetadata.instances, { madeInClient });
+      }
     }
   );
 
-  let instanceSubscriptionActive = true;
   const unsubscribeInstanceAdded = () => {
     if (!instanceSubscriptionActive) {
       return;
     }
     instanceSubscriptionActive = false;
+    signal?.removeEventListener('abort', unsubscribeInstanceAdded);
     instanceAddedUnsubscribe();
   };
   unsubscriptions.push(unsubscribeInstanceAdded);
 
-  // 2026-09-22 功能说明：退出模式时立即退订，未完成的元数据请求不再创建显示集。
-  const onAbort = () => unsubscribeInstanceAdded();
-  signal?.addEventListener('abort', onAbort, { once: true });
+  // 2026-12-24 功能说明：取消监听与显示集订阅共用完整路由生命周期，退出时一并释放。
+  signal?.addEventListener('abort', unsubscribeInstanceAdded, { once: true });
   if (signal?.aborted) {
-    onAbort();
+    unsubscribeInstanceAdded();
     return unsubscriptions;
   }
 
@@ -115,15 +124,20 @@ export async function defaultRouteInit(
       StudyInstanceUID,
       filters,
       returnPromises: true,
+      signal,
       sortCriteria: customizationService.getCustomization('sortingCriteria'),
     })
   );
 
+  const reportRetrieveError = error => {
+    if (!signal?.aborted && instanceSubscriptionActive) {
+      console.error(error);
+    }
+  };
+
   // log the error if this fails, otherwise it's so difficult to tell what went wrong...
   allRetrieves.forEach(retrieve => {
-    retrieve.catch(error => {
-      console.error(error);
-    });
+    retrieve.catch(reportRetrieveError);
   });
 
   // is displaysets from URL and has initialSOPInstanceUID or initialSeriesInstanceUID
@@ -149,11 +163,18 @@ export async function defaultRouteInit(
     const allPromises = [];
     const remainingPromises = [];
 
+    // 2026-12-24 功能说明：必需及后台序列的错误均由有效路由记录，保留任务自身的完成结果。
+    function startSeries(promise) {
+      const started = Promise.resolve(promise.start());
+      started.catch(reportRetrieveError);
+      return started;
+    }
+
     function startRemainingPromises(remainingPromises) {
-      if (signal?.aborted) {
+      if (signal?.aborted || !instanceSubscriptionActive) {
         return;
       }
-      remainingPromises.forEach(p => p.forEach(p => p.start()));
+      remainingPromises.forEach(p => p.forEach(startSeries));
     }
 
     promises.forEach(promise => {
@@ -163,16 +184,14 @@ export async function defaultRouteInit(
       }
 
       if (displaySetFromUrl) {
-        const requiredSeriesPromises = retrieveSeriesMetadataPromise.map(promise =>
-          promise.start()
-        );
+        const requiredSeriesPromises = retrieveSeriesMetadataPromise.map(startSeries);
         allPromises.push(Promise.allSettled(requiredSeriesPromises));
       } else {
         const { requiredSeries, remaining } = hangingProtocolService.filterSeriesRequiredForRun(
           hangingProtocolId,
           retrieveSeriesMetadataPromise
         );
-        const requiredSeriesPromises = requiredSeries.map(promise => promise.start());
+        const requiredSeriesPromises = requiredSeries.map(startSeries);
         allPromises.push(Promise.allSettled(requiredSeriesPromises));
         remainingPromises.push(remaining);
       }
@@ -184,9 +203,10 @@ export async function defaultRouteInit(
     }
     startRemainingPromises(remainingPromises);
     applyHangingProtocol();
+  }).catch(error => {
+    unsubscribeInstanceAdded();
+    throw error;
   });
-
-  signal?.removeEventListener('abort', onAbort);
 
   return unsubscriptions;
 }

@@ -13,6 +13,7 @@ import dcm4cheeReject from './dcm4cheeReject.js';
 import getImageId from './utils/getImageId.js';
 import dcmjs from 'dcmjs';
 import { retrieveStudyMetadata, deleteStudyMetadataPromise, clearStudyMetadataPromises } from './retrieveStudyMetadata.js';
+import { DeferredPromise } from './wado/retrieveMetadataLoaderAsync';
 import StaticWadoClient from './utils/StaticWadoClient';
 import getDirectURL from '../utils/getDirectURL';
 import { fixBulkDataURI } from './utils/fixBulkDataURI';
@@ -374,29 +375,43 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
           sortFunction,
           madeInClient = false,
           returnPromises = false,
+          signal = undefined as AbortSignal | undefined,
         } = {}) => {
+          // 2026-12-24 功能说明：取消只作用于当前元数据消费者，保留共享请求供其他消费者使用。
+          if (signal?.aborted) {
+            return [];
+          }
           if (!StudyInstanceUID) {
             throw new Error('Unable to query for SeriesMetadata without StudyInstanceUID');
           }
-          // 根据配置决定同步或异步加载
-          if (dicomWebConfig.enableStudyLazyLoad) {
-            return implementation._retrieveSeriesMetadataAsync(
+          try {
+            // 根据配置决定同步或异步加载
+            if (dicomWebConfig.enableStudyLazyLoad) {
+              return await implementation._retrieveSeriesMetadataAsync(
+                StudyInstanceUID,
+                filters,
+                sortCriteria,
+                sortFunction,
+                madeInClient,
+                returnPromises,
+                signal
+              );
+            }
+
+            return await implementation._retrieveSeriesMetadataSync(
               StudyInstanceUID,
               filters,
               sortCriteria,
               sortFunction,
               madeInClient,
-              returnPromises
+              signal
             );
+          } catch (error) {
+            if (signal?.aborted) {
+              return [];
+            }
+            throw error;
           }
-
-          return implementation._retrieveSeriesMetadataSync(
-            StudyInstanceUID,
-            filters,
-            sortCriteria,
-            sortFunction,
-            madeInClient
-          );
         },
       },
     },
@@ -442,12 +457,14 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
       },
     },
 
+    // 2026-12-24 功能说明：整检查响应按消费者生命周期校验，防止退出后重建全局元数据。
     _retrieveSeriesMetadataSync: async (
       StudyInstanceUID,
       filters,
       sortCriteria,
       sortFunction,
-      madeInClient
+      madeInClient,
+      signal?: AbortSignal
     ) => {
       const enableStudyLazyLoad = false;
       wadoDicomWebClient.headers = generateWadoHeader(excludeTransferSyntax);
@@ -461,6 +478,9 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
         sortFunction,
         dicomWebConfig
       );
+      if (signal?.aborted) {
+        return [];
+      }
 
       // first naturalize the data
       const naturalizedInstancesMetadata = data.map(naturalizeInstanceMetadata);
@@ -468,7 +488,7 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
       const seriesSummaryMetadata = {};
       const instancesPerSeries = {};
 
-      naturalizedInstancesMetadata.forEach(instance => {
+      for (const instance of naturalizedInstancesMetadata) {
         if (!seriesSummaryMetadata[instance.SeriesInstanceUID]) {
           seriesSummaryMetadata[instance.SeriesInstanceUID] = {
             StudyInstanceUID: instance.StudyInstanceUID,
@@ -495,6 +515,9 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
         instance.wadoRoot = dicomWebConfig.wadoRoot;
         instance.wadoUri = dicomWebConfig.wadoUri;
 
+        if (signal?.aborted) {
+          return [];
+        }
         metadataProvider.addImageIdToUIDs(imageId, {
           StudyInstanceUID,
           SeriesInstanceUID: instance.SeriesInstanceUID,
@@ -502,26 +525,34 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
         });
 
         instancesPerSeries[instance.SeriesInstanceUID].push(instance);
-      });
+      }
 
       // grab all the series metadata
       const seriesMetadata = Object.values(seriesSummaryMetadata);
+      if (signal?.aborted) {
+        return [];
+      }
       DicomMetadataStore.addSeriesMetadata(seriesMetadata, madeInClient);
 
-      Object.keys(instancesPerSeries).forEach(seriesInstanceUID =>
-        DicomMetadataStore.addInstances(instancesPerSeries[seriesInstanceUID], madeInClient)
-      );
+      for (const seriesInstanceUID of Object.keys(instancesPerSeries)) {
+        if (signal?.aborted) {
+          return [];
+        }
+        DicomMetadataStore.addInstances(instancesPerSeries[seriesInstanceUID], madeInClient);
+      }
 
-      return seriesSummaryMetadata;
+      return signal?.aborted ? [] : seriesSummaryMetadata;
     },
 
+    // 2026-12-24 功能说明：序列请求共享原始响应，写入和完成状态由各消费者独立控制。
     _retrieveSeriesMetadataAsync: async (
       StudyInstanceUID,
       filters,
       sortCriteria,
       sortFunction,
       madeInClient = false,
-      returnPromises = false
+      returnPromises = false,
+      signal?: AbortSignal
     ) => {
       const enableStudyLazyLoad = true;
       wadoDicomWebClient.headers = generateWadoHeader(excludeTransferSyntax);
@@ -536,6 +567,9 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
           sortFunction,
           dicomWebConfig
         );
+      if (signal?.aborted) {
+        return [];
+      }
 
       /**
        * Adds the retrieve bulkdata function to naturalized DICOM data.
@@ -584,12 +618,18 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
         return addRetrieveBulkDataNaturalized(naturalized);
       };
 
-      // Async load series, store as retrieved
+      // 2026-12-24 功能说明：逐阶段保护映射与实例写入，取消后停止处理该消费者的响应。
       function storeInstances(instances) {
+        if (signal?.aborted) {
+          return false;
+        }
+        if (!Array.isArray(instances) || !instances.length) {
+          throw new Error('Unable to store series metadata without instances');
+        }
         const naturalizedInstances = instances.map(addRetrieveBulkData);
 
         // Adding instanceMetadata to OHIF MetadataProvider
-        naturalizedInstances.forEach(instance => {
+        for (const instance of naturalizedInstances) {
           instance.wadoRoot = dicomWebConfig.wadoRoot;
           instance.wadoUri = dicomWebConfig.wadoUri;
 
@@ -603,6 +643,9 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
               frame: frameNumber,
             });
             // Add imageId specific mapping to this data as the URL isn't necessarily WADO-URI.
+            if (signal?.aborted) {
+              return false;
+            }
             metadataProvider.addImageIdToUIDs(frameImageId, {
               StudyInstanceUID,
               SeriesInstanceUID,
@@ -618,14 +661,18 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
             instance,
           });
           instance.imageId = imageId;
-        });
+        }
 
+        if (signal?.aborted) {
+          return false;
+        }
         DicomMetadataStore.addInstances(naturalizedInstances, madeInClient);
+        return !signal?.aborted;
       }
 
       function setSuccessFlag() {
         const study = DicomMetadataStore.getStudy(StudyInstanceUID);
-        if (!study) {
+        if (signal?.aborted || !study) {
           return;
         }
         study.isLoaded = true;
@@ -637,26 +684,57 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
         aSeries.StudyInstanceUID = StudyInstanceUID;
       });
 
+      if (signal?.aborted) {
+        return [];
+      }
       DicomMetadataStore.addSeriesMetadata(seriesSummaryMetadata, madeInClient);
-
-      const seriesDeliveredPromises = seriesPromises.map(promise => {
-        if (!returnPromises) {
-          promise?.start();
-        }
-        return promise.then(instances => {
-          storeInstances(instances);
-        });
-      });
-
-      if (returnPromises) {
-        Promise.all(seriesDeliveredPromises).then(() => setSuccessFlag());
-        return seriesPromises;
-      } else {
-        await Promise.all(seriesDeliveredPromises);
-        setSuccessFlag();
+      if (signal?.aborted) {
+        return [];
       }
 
-      return seriesSummaryMetadata;
+      // 2026-12-24 功能说明：不在共享延迟请求上注册写入回调，各消费者仅等待 start() 的原生 Promise。
+      let completedSeries = 0;
+      const consumerPromises = seriesPromises.map(sharedPromise => {
+        const consumerPromise = new DeferredPromise();
+        consumerPromise.setMetadata(sharedPromise.metadata);
+        consumerPromise.setProcessFunction(async () => {
+          if (signal?.aborted) {
+            return [];
+          }
+
+          let instances;
+          try {
+            instances = await sharedPromise.start();
+          } catch (error) {
+            if (signal?.aborted) {
+              return [];
+            }
+            throw error;
+          }
+
+          if (!storeInstances(instances)) {
+            return [];
+          }
+
+          // start() 缓存当前消费者任务，因此每个成功写入的序列只计数一次。
+          completedSeries += 1;
+          if (completedSeries === seriesPromises.length) {
+            setSuccessFlag();
+          }
+          return instances;
+        });
+        return consumerPromise;
+      });
+
+      if (!consumerPromises.length) {
+        setSuccessFlag();
+      }
+      if (returnPromises) {
+        return consumerPromises;
+      }
+
+      await Promise.all(consumerPromises.map(promise => promise.start()));
+      return signal?.aborted ? [] : seriesSummaryMetadata;
     },
     deleteStudyMetadataPromise,
     clearStudyMetadataPromises,

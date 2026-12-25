@@ -44,7 +44,7 @@ function getEffectiveFilters(StudyInstanceUID, filters = {}) {
  * @param {string} StudyInstanceUID The UID of the Study to be retrieved
  * @param {boolean} enableStudyLazyLoad Whether the study metadata should be loaded asynchronously.
  * @param {Object} [filters] Object containing filters to be applied on retrieve metadata process
- * @param {string} [filters.seriesInstanceUID] Series instance uid to filter results against
+ * @param {string|string[]} [filters.seriesInstanceUID] Series instance uid(s) to filter results against
  * @param {function} [sortCriteria] Sort criteria function
  * @param {function} [sortFunction] Sort function
  *
@@ -71,10 +71,14 @@ export function retrieveStudyMetadata(
   }
 
   const effectiveFilters = getEffectiveFilters(StudyInstanceUID, filters);
+  const seriesFilter = effectiveFilters?.seriesInstanceUID;
+  // 2026-12-24 功能说明：非空字符串过滤使用独立缓存键，保留数组排序和无过滤的行为。
   const seriesFilterKey =
-    effectiveFilters && Array.isArray(effectiveFilters.seriesInstanceUID)
-      ? effectiveFilters.seriesInstanceUID.slice().sort().join('\\')
-      : 'all';
+    Array.isArray(seriesFilter)
+      ? seriesFilter.slice().sort().join('\\')
+      : typeof seriesFilter === 'string' && seriesFilter.length > 0
+        ? `scalar:${seriesFilter}`
+        : 'all';
   const promiseId = `${dicomWebConfig.name}:${StudyInstanceUID}:${seriesFilterKey}`;
 
   // Already waiting on result? Return cached promise
