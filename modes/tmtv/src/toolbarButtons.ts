@@ -644,7 +644,8 @@ const toolbarButtons = [
     props: {
       icon: 'icon-tool-threshold',
       label: i18n.t('Buttons:Threshold Tool'),
-      commands: [setSegmentationToolActiveToolbar, ensurePrimaryTMTVSegmentationActive],
+      // 2026-12-25 功能说明：阈值模式选项统一负责笔刷激活和停用，避免一次点击重复 toggle。
+      commands: ensurePrimaryTMTVSegmentationActive,
       evaluate: [
         {
           name: 'evaluate.cornerstone.segmentation',
@@ -689,18 +690,19 @@ const toolbarButtons = [
             { value: 'ThresholdDynamic', label: i18n.t('Buttons:Dynamic') },
             { value: 'ThresholdRange', label: i18n.t('Buttons:Range') },
           ],
-          commands: ({ value, commandsManager }) => {
-            if (value === 'ThresholdDynamic') {
-              commandsManager.run('setToolActiveToolbar', {
-                toolName: 'ThresholdCircularBrushDynamic',
-                toolGroupIds: [toolGroupIds.PT, toolGroupIds.Fusion],
-              });
-            } else {
-              commandsManager.run('setToolActiveToolbar', {
-                toolName: 'ThresholdCircularBrush',
-                toolGroupIds: [toolGroupIds.PT, toolGroupIds.Fusion],
-              });
-            }
+          commands: ({ value, options, commandsManager }) => {
+            const shape = options?.find(option => option.id === 'eraser-mode')?.value;
+            const toolName =
+              value === 'ThresholdDynamic'
+                ? 'ThresholdCircularBrushDynamic'
+                : shape === 'ThresholdSphereBrush'
+                  ? 'ThresholdSphereBrush'
+                  : 'ThresholdCircularBrush';
+
+            commandsManager.run('setToolActiveToolbar', {
+              ...setSegmentationToolActiveToolbar.commandOptions,
+              toolName,
+            });
           },
         },
         {
@@ -708,13 +710,21 @@ const toolbarButtons = [
           type: 'radio',
           id: 'eraser-mode',
           value: 'ThresholdCircularBrush',
+          // 2026-12-25 功能说明：形状仅在用户手动切换时激活目标笔刷，避免重复停用。
+          explicitRunOnly: true,
           values: [
             { value: 'ThresholdCircularBrush', label: i18n.t('Buttons:Circle') },
             { value: 'ThresholdSphereBrush', label: i18n.t('Buttons:Sphere') },
           ],
           condition: ({ options }) =>
             options.find(option => option.id === 'dynamic-mode').value === 'ThresholdRange',
-          commands: setSegmentationToolActiveToolbar,
+          commands: {
+            ...setSegmentationToolActiveToolbar,
+            commandOptions: {
+              ...setSegmentationToolActiveToolbar.commandOptions,
+              toggle: false,
+            },
+          },
         },
         {
           name: i18n.t('ROIThresholdConfiguration:ThresholdRange'),
