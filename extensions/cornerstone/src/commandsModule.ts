@@ -2194,6 +2194,10 @@ function commandsModule({
       for (const toolGroupId of toolGroupIds) {
         const toolGroup = toolGroupService.getToolGroup(toolGroupId);
         toolNames?.forEach(toolName => {
+          // 2026-12-25 功能说明：跳过未注册的阈值笔刷，避免无效配置警告。
+          if (!toolGroup?.hasTool(toolName)) {
+            return;
+          }
           toolGroup.setToolConfiguration(toolName, {
             threshold: {
               range: value,
