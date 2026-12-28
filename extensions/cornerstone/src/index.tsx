@@ -106,6 +106,7 @@ const toUpdateSpec = (obj: object) =>
     : { $merge: (obj ?? {}) as object };
 
 const unsubscriptions = [];
+let customImageLoadUnsubscribe: (() => void) | undefined;
 /**
  *
  */
@@ -125,8 +126,57 @@ const cornerstoneExtension: Types.Extensions.Extension = {
     // duplicates, so this is safe to call on every mode enter.
     initCornerstoneTools();
 
-    const { cornerstoneViewportService, toolbarService, segmentationService } =
-      servicesManager.services;
+    const {
+      cornerstoneViewportService,
+      hangingProtocolService,
+      toolbarService,
+      segmentationService,
+    } = servicesManager.services;
+
+    // 2026-12-25 功能说明：每次进入模式重新订阅自定义影像加载事件，避免退出清理后丢失订阅或重复注册。
+    customImageLoadUnsubscribe?.();
+    customImageLoadUnsubscribe = undefined;
+    const { unsubscribe: unsubscribeCustomImageLoad } = hangingProtocolService.subscribe(
+      hangingProtocolService.EVENTS.CUSTOM_IMAGE_LOAD_PERFORMED,
+      volumeInputArrayMap => {
+        console.log('[F01] CUSTOM_IMAGE_LOAD_PERFORMED received');
+        if (!(volumeInputArrayMap instanceof Map)) {
+          return;
+        }
+
+        const { lutPresentationStore } = useLutPresentationStore.getState();
+        const { segmentationPresentationStore } = useSegmentationPresentationStore.getState();
+        const { positionPresentationStore } = usePositionPresentationStore.getState();
+
+        for (const entry of volumeInputArrayMap.entries()) {
+          const [viewportId, volumeInputArray] = entry;
+          const viewport = cornerstoneViewportService.getCornerstoneViewport(viewportId);
+
+          const ohifViewport = cornerstoneViewportService.getViewportInfo(viewportId);
+          if (!viewport || !ohifViewport) {
+            continue;
+          }
+
+          const { presentationIds } = ohifViewport.getViewportOptions();
+
+          const presentations = {
+            positionPresentation:
+              positionPresentationStore[presentationIds?.positionPresentationId],
+            lutPresentation: lutPresentationStore[presentationIds?.lutPresentationId],
+            segmentationPresentation:
+              segmentationPresentationStore[presentationIds?.segmentationPresentationId],
+          };
+
+          cornerstoneViewportService.setVolumesForViewport(
+            viewport,
+            volumeInputArray,
+            presentations
+          );
+        }
+      }
+    );
+    customImageLoadUnsubscribe = unsubscribeCustomImageLoad;
+    console.log('[F01] CUSTOM_IMAGE_LOAD_PERFORMED subscribed');
 
     const { unsubscriptions: segmentationUnsubscriptions } = setUpSegmentationEventHandlers({
       servicesManager,
@@ -175,6 +225,13 @@ const cornerstoneExtension: Types.Extensions.Extension = {
   },
   getPanelModule,
   onModeExit: ({ servicesManager }: withAppTypes): void => {
+    // 2026-12-25 功能说明：销毁视口前取消自定义影像加载订阅，并释放取消订阅句柄。
+    if (customImageLoadUnsubscribe) {
+      console.log('[F01] CUSTOM_IMAGE_LOAD_PERFORMED unsubscribed');
+    }
+    customImageLoadUnsubscribe?.();
+    customImageLoadUnsubscribe = undefined;
+
     unsubscriptions.forEach(unsubscribe => unsubscribe());
     unsubscriptions.length = 0;
 

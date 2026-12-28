@@ -227,34 +227,6 @@ export default async function init({
     commandsManager.runCommand('jumpToMeasurementViewport', { measurement, annotationUID, evt });
   });
 
-  // When a custom image load is performed, update the relevant viewports
-  hangingProtocolService.subscribe(
-    hangingProtocolService.EVENTS.CUSTOM_IMAGE_LOAD_PERFORMED,
-    volumeInputArrayMap => {
-      const { lutPresentationStore } = useLutPresentationStore.getState();
-      const { segmentationPresentationStore } = useSegmentationPresentationStore.getState();
-      const { positionPresentationStore } = usePositionPresentationStore.getState();
-
-      for (const entry of volumeInputArrayMap.entries()) {
-        const [viewportId, volumeInputArray] = entry;
-        const viewport = cornerstoneViewportService.getCornerstoneViewport(viewportId);
-
-        const ohifViewport = cornerstoneViewportService.getViewportInfo(viewportId);
-
-        const { presentationIds } = ohifViewport.getViewportOptions();
-
-        const presentations = {
-          positionPresentation: positionPresentationStore[presentationIds?.positionPresentationId],
-          lutPresentation: lutPresentationStore[presentationIds?.lutPresentationId],
-          segmentationPresentation:
-            segmentationPresentationStore[presentationIds?.segmentationPresentationId],
-        };
-
-        cornerstoneViewportService.setVolumesForViewport(viewport, volumeInputArray, presentations);
-      }
-    }
-  );
-
   initContextMenu({
     cornerstoneViewportService,
     customizationService,
