@@ -75,7 +75,6 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
   viewportsById: Map<string, ViewportInfo> = new Map();
   viewportGridResizeObserver: ResizeObserver | null;
   viewportsDisplaySets: Map<string, string[]> = new Map();
-  beforeResizePositionPresentations: Map<string, PositionPresentation> = new Map();
 
   // Some configs
   servicesManager: AppTypes.ServicesManager = null;
@@ -85,6 +84,8 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
   gridResizeDelay = 50;
   gridResizeTimeOut = null;
   immediateResizeScheduled = false;
+  private resizeSuspended = false;
+  private resizeGeneration = 0;
 
   constructor(servicesManager: AppTypes.ServicesManager) {
     super(EVENTS);
@@ -136,11 +137,26 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
     return this.renderingEngine;
   }
 
+  /** 2026-12-28 功能说明：每次进入模式时恢复 Resize，销毁前的旧回调仍由代次校验拦截。 */
+  public onModeEnter(): void {
+    this.resizeSuspended = false;
+  }
+
+  /** 2026-12-28 功能说明：检查 Resize 是否仍属于当前有效生命周期。 */
+  private isResizeCurrent(generation: number): boolean {
+    return !this.resizeSuspended && generation === this.resizeGeneration;
+  }
+
   /**
    * It triggers the resize on the rendering engine, and renders the viewports
    *
    */
   public resize(immediate = false) {
+    const generation = this.resizeGeneration;
+    if (!this.isResizeCurrent(generation)) {
+      return;
+    }
+
     // https://stackoverflow.com/a/26279685
     // This resize() call, among other things, rerenders the viewports. But when the entire viewer is
     // display: none'd, it makes the size of all hidden elements 0, including the viewport canvas and its containers.
@@ -164,11 +180,16 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
 
       this.immediateResizeScheduled = true;
       clearTimeout(this.viewportResizeTimer);
+      this.viewportResizeTimer = null;
       this.resizeQueue = [];
       this.performResize(true);
-      queueMicrotask(() => {
-        this.immediateResizeScheduled = false;
-      });
+      if (this.isResizeCurrent(generation)) {
+        queueMicrotask(() => {
+          if (this.isResizeCurrent(generation)) {
+            this.immediateResizeScheduled = false;
+          }
+        });
+      }
       return;
     }
 
@@ -191,9 +212,13 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
     // resized individually
     if (isEasyResize) {
       this.performResize();
+      if (!this.isResizeCurrent(generation)) {
+        return;
+      }
       this.resetGridResizeTimeout();
       this.resizeQueue = [];
       clearTimeout(this.viewportResizeTimer);
+      this.viewportResizeTimer = null;
     } else {
       this.enqueueViewportResizeRequest();
     }
@@ -203,6 +228,16 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
    * Removes the viewport from cornerstone, and destroys the rendering engine
    */
   public destroy() {
+    // 2026-12-28 功能说明：销毁资源前停止 Resize，取消定时器并使旧生命周期的回调失效。
+    this.resizeSuspended = true;
+    this.resizeGeneration++;
+    clearTimeout(this.viewportResizeTimer);
+    clearTimeout(this.gridResizeTimeOut);
+    this.viewportResizeTimer = null;
+    this.gridResizeTimeOut = null;
+    this.resizeQueue = [];
+    this.immediateResizeScheduled = false;
+
     this._removeResizeObserver();
     this.viewportGridResizeObserver = null;
 
@@ -327,7 +362,6 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
     // Clear all viewport info to release DOM element references
     this.viewportsById.clear();
     this.viewportsDisplaySets.clear();
-    this.beforeResizePositionPresentations.clear();
     this.renderingEngine = null;
 
     // Reset the global enabled elements state (holds DOM element references)
@@ -340,14 +374,6 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
 
     // Purge the cornerstone cache (volumes + images) with robust error handling
     this._purgeCacheRobust();
-
-    // Clear pending resize timers. These setTimeout closures capture `this`
-    // (the ViewportService instance), preventing it from being GC'd after
-    // destroy(). Without this, the service instance leaks on every mode exit.
-    clearTimeout(this.viewportResizeTimer);
-    clearTimeout(this.gridResizeTimeOut);
-    this.viewportResizeTimer = null;
-    this.gridResizeTimeOut = null;
   }
 
   /**
@@ -1804,55 +1830,125 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
     }
   }
 
+  /** 2026-12-28 功能说明：仅调度当前生命周期的 Resize，防止旧定时器消费新队列。 */
   private enqueueViewportResizeRequest() {
+    const generation = this.resizeGeneration;
+    if (!this.isResizeCurrent(generation)) {
+      return;
+    }
     this.resizeQueue.push(false); // false indicates viewport resize
 
     clearTimeout(this.viewportResizeTimer);
-    this.viewportResizeTimer = setTimeout(() => {
+    const timer = setTimeout(() => {
+      if (!this.isResizeCurrent(generation) || this.viewportResizeTimer !== timer) {
+        return;
+      }
+      this.viewportResizeTimer = null;
       this.processViewportResizeQueue();
     }, this.gridResizeDelay);
+    this.viewportResizeTimer = timer;
   }
 
   private processViewportResizeQueue() {
+    const generation = this.resizeGeneration;
+    if (!this.isResizeCurrent(generation)) {
+      return;
+    }
     const isGridResizeInQueue = this.resizeQueue.some(isGridResize => isGridResize);
     if (this.resizeQueue.length > 0 && !isGridResizeInQueue && !this.gridResizeTimeOut) {
       this.performResize();
     }
 
     // Clear the queue after processing viewport resizes
-    this.resizeQueue = [];
+    if (this.isResizeCurrent(generation)) {
+      this.resizeQueue = [];
+    }
   }
 
+  /** 2026-12-28 功能说明：Resize 只使用现有引擎，生命周期失效时立即停止读取或恢复视口。 */
   private performResize(isImmediate = false) {
+    const generation = this.resizeGeneration;
+    const renderingEngine = this.renderingEngine;
+    if (!this.isResizeCurrent(generation) || !renderingEngine || renderingEngine.hasBeenDestroyed) {
+      return;
+    }
+    const canContinue = () =>
+      this.isResizeCurrent(generation) &&
+      this.renderingEngine === renderingEngine &&
+      !renderingEngine.hasBeenDestroyed;
+
     try {
-      const viewports = this.getRenderingEngine().getViewports();
+      const viewports = renderingEngine.getViewports();
+      // 2026-12-28 功能说明：Resize 仅保存本次视口实例的 Presentation，避免旧状态残留或恢复到同 ID 新视口。
+      const beforeResizePositionPresentations = new Map<
+        string,
+        { viewport: Types.IViewport; positionPresentation: PositionPresentation }
+      >();
+      const isCurrentViewport = (viewport: Types.IViewport) =>
+        !viewport.isDisabled && this.getCornerstoneViewport(viewport.id) === viewport;
 
       // Store the current position presentations for each viewport.
-      viewports.forEach(({ id: viewportId }) => {
+      for (const viewport of viewports) {
+        if (!canContinue()) {
+          return;
+        }
+        if (!isCurrentViewport(viewport)) {
+          continue;
+        }
+        const viewportId = viewport.id;
         const presentation = this._getPositionPresentation(viewportId);
+        if (!canContinue()) {
+          return;
+        }
+        if (!presentation || !isCurrentViewport(viewport)) {
+          continue;
+        }
 
         // During a resize, the slice index should remain unchanged. This is a temporary fix for
         // a larger issue regarding the definition of slice index with slab thickness.
         // We need to revisit this to make it more robust and understandable.
         delete presentation.viewReference?.sliceIndex;
-        this.beforeResizePositionPresentations.set(viewportId, presentation);
-      });
+        beforeResizePositionPresentations.set(viewportId, {
+          viewport,
+          positionPresentation: presentation,
+        });
+      }
 
       // Resize the rendering engine and render.
-      const renderingEngine = this.renderingEngine;
+      if (!canContinue()) {
+        return;
+      }
       renderingEngine.resize(isImmediate);
+      if (!canContinue()) {
+        return;
+      }
       renderingEngine.render();
 
       // Reset the camera for all viewports using position presentation to maintain relative size/position
       // which means only those viewports that have a zoom level of 1.
-      this.beforeResizePositionPresentations.forEach((positionPresentation, viewportId) => {
+      for (const [
+        viewportId,
+        { viewport, positionPresentation },
+      ] of beforeResizePositionPresentations) {
+        if (!canContinue()) {
+          return;
+        }
+        if (!isCurrentViewport(viewport)) {
+          continue;
+        }
         this.setPresentations(viewportId, {
           positionPresentation,
         });
-      });
+      }
 
       // Resize and render the rendering engine again.
+      if (!canContinue()) {
+        return;
+      }
       renderingEngine.resize(isImmediate);
+      if (!canContinue()) {
+        return;
+      }
       renderingEngine.render();
     } catch (e) {
       // This can happen if the resize is too close to navigation or shutdown
@@ -1860,11 +1956,19 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
     }
   }
 
+  /** 2026-12-28 功能说明：网格 Resize 超时只清除自身句柄，避免影响重新进入后的定时器。 */
   private resetGridResizeTimeout() {
+    const generation = this.resizeGeneration;
+    if (!this.isResizeCurrent(generation)) {
+      return;
+    }
     clearTimeout(this.gridResizeTimeOut);
-    this.gridResizeTimeOut = setTimeout(() => {
-      this.gridResizeTimeOut = null;
+    const timer = setTimeout(() => {
+      if (this.isResizeCurrent(generation) && this.gridResizeTimeOut === timer) {
+        this.gridResizeTimeOut = null;
+      }
     }, this.gridResizeDelay);
+    this.gridResizeTimeOut = timer;
   }
 
   /** 2026-12-24 功能说明：对比视口应用已保存的 LUT 时仅更新本视口。 */
