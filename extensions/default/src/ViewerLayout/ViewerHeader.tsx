@@ -27,16 +27,8 @@ function ViewerHeader({ appConfig }: withAppTypes<{ appConfig: AppTypes.Config }
   const location = useLocation();
 
   const onClickReturnButton = () => {
-    const { cornerstoneViewportService } = servicesManager.services;
-
-    // [内存优化] 返回查询界面前清理 cornerstone cache，释放 volume/image 像素数据。
-    // 必须在 navigate() 之前同步执行，因为 bfcache 可能冻结页面导致 onModeExit 不执行。
-    try {
-      cornerstoneViewportService?.purgeCache?.();
-    } catch (e) {
-      console.warn('[ViewerHeader] purgeCache on return failed', e);
-    }
-
+    // 2026-12-25 功能说明：返回查询页通过路由退出模式，
+    // 由 CornerstoneViewportService.destroy() 在视口及渲染引擎销毁后统一清理影像缓存。
     const { pathname } = location;
     const dataSourceIdx = pathname.indexOf('/', 1);
 
