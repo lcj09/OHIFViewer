@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { vec3 } from 'gl-matrix';
 import PropTypes from 'prop-types';
 import { metaData, Enums, utilities, eventTarget } from '@cornerstonejs/core';
@@ -68,6 +68,7 @@ function CustomizableViewportOverlay({
   const { cornerstoneViewportService, customizationService, toolGroupService, displaySetService } =
     servicesManager.services;
   const [scale, setScale] = useState(1);
+  const lastZoomRef = useRef(1);
   const [annotationState, setAnnotationState] = useState(0);
   // [2026-07-03] 订阅 customization变化，使 hideAll 切换能触发重新渲染
   const [, setOverlayVersion] = useState(0);
@@ -146,11 +147,25 @@ function CustomizableViewportOverlay({
       eventTarget.removeEventListener(csToolsEnums.Events.ANNOTATION_MODIFIED, annotationModified);
     };
   }, [annotationModified]);
-  /** 2026-12-18 功能说明：图像数据就绪时读取缩放值，相机缩放变化时继续更新。 */
+  /**
+   * 2026-12-18 功能说明：图像数据就绪时读取缩放值，相机缩放变化时继续更新。
+   * 2026-12-28 功能说明：渲染完成后刷新最终 Zoom，仅在有效视口的缩放值变化时更新角标。
+   */
   useEffect(() => {
     const updateScale = () => {
-      const zoom = cornerstoneViewportService.getCornerstoneViewport(viewportId)?.getZoom?.();
-      if (typeof zoom === 'number' && Number.isFinite(zoom) && zoom > 0) {
+      const viewport = cornerstoneViewportService.getCornerstoneViewport(viewportId);
+      if (!viewport || viewport.isDisabled || viewport.element !== element) {
+        return;
+      }
+
+      const zoom = viewport.getZoom?.();
+      if (
+        typeof zoom === 'number' &&
+        Number.isFinite(zoom) &&
+        zoom > 0 &&
+        zoom !== lastZoomRef.current
+      ) {
+        lastZoomRef.current = zoom;
         setScale(zoom);
       }
     };
@@ -160,19 +175,22 @@ function CustomizableViewportOverlay({
       if (
         previousCamera &&
         camera &&
-        (previousCamera.parallelScale !== camera.parallelScale || previousCamera.scale !== camera.scale)
+        (previousCamera.parallelScale !== camera.parallelScale ||
+          previousCamera.scale !== camera.scale)
       ) {
         updateScale();
       }
     };
 
     element.addEventListener(Enums.Events.CAMERA_MODIFIED, onCameraModified);
+    element.addEventListener(Enums.Events.IMAGE_RENDERED, updateScale);
     if (viewportData?.data?.length) {
       updateScale();
     }
 
     return () => {
       element.removeEventListener(Enums.Events.CAMERA_MODIFIED, onCameraModified);
+      element.removeEventListener(Enums.Events.IMAGE_RENDERED, updateScale);
     };
   }, [viewportId, viewportData, cornerstoneViewportService, element]);
 
