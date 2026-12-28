@@ -4,7 +4,11 @@ import createComparisonCameraSynchronizer, {
   COMPARISON_CAMERA_TYPE,
 } from '../utils/createComparisonCameraSynchronizer';
 import applyTMTVZoomSync from '../utils/applyTMTVZoomSync';
-import { setTMTVZoomLayoutSuspended } from '../utils/createTMTVZoomSynchronizer';
+import {
+  setTMTVSynchronizedZoomListener,
+  setTMTVZoomLayoutSuspended,
+  type TMTVSynchronizedZoom,
+} from '../utils/createTMTVZoomSynchronizer';
 import createTMTVSameStudyCameraSynchronizer, {
   TMTV_SAME_STUDY_CAMERA_TYPE,
 } from '../utils/createTMTVSameStudyCameraSynchronizer';
@@ -162,6 +166,16 @@ class TMTVComparisonService {
   private scaleReconcileSides = new Set<TMTVComparisonSide>();
   private viewportGridGeometry = new Map<string, string>();
   private comparisonScaleReferences = new Map<string, { current: number; initial: number }>();
+  // 2026-12-28 功能说明：单视口只记录同步 Zoom，完整布局 CT 初始尺度单独保留供还原换算。
+  private oneUpInitialScales = new Map<
+    TMTVComparisonSide,
+    { viewportId: string; initial: number }
+  >();
+  private oneUpSynchronizedZooms = new Map<
+    TMTVComparisonSide,
+    { viewportId: string; initial: number; zoom: number }
+  >();
+  private synchronizedZoomSubscriptions: { unsubscribe: () => void }[] = [];
   private fittedViewports = new WeakMap<object, string>();
   private comparisonInteractionStarted = false;
   private mipResizeGuard: ComparisonMIPResizeGuard | null = null;
@@ -233,6 +247,30 @@ class TMTVComparisonService {
     this.clearViewportResizeBindings();
     this.clearVoiBindings();
     this.servicesManager = servicesManager || null;
+    this.clearSynchronizedZoomTracking();
+    if (this.servicesManager) {
+      setTMTVSynchronizedZoomListener(this.recordSynchronizedOneUpZoom);
+      const { customizationService, hangingProtocolService } = this.servicesManager.services;
+      const customizationEvent = customizationService?.EVENTS?.MODE_CUSTOMIZATION_MODIFIED;
+      if (customizationEvent) {
+        this.synchronizedZoomSubscriptions.push(
+          customizationService.subscribe(customizationEvent, () => {
+            if (!this.isCrossStudyZoomSyncEnabled()) {
+              this.oneUpSynchronizedZooms.clear();
+            }
+          })
+        );
+      }
+      const protocolEvent = hangingProtocolService?.EVENTS?.PROTOCOL_CHANGED;
+      if (protocolEvent) {
+        this.synchronizedZoomSubscriptions.push(
+          hangingProtocolService.subscribe(protocolEvent, () => {
+            this.oneUpSynchronizedZooms.clear();
+            this.oneUpInitialScales.clear();
+          })
+        );
+      }
+    }
     // 2026-09-08 功能说明：在全局延迟 resize 的同步边界内保护对比 MIP 相机，并在模式退出时还原原方法。
     this.mipResizeGuard = installComparisonMIPResizeGuard(this.servicesManager, () =>
       this.isComparisonProtocolActive()
@@ -310,6 +348,9 @@ class TMTVComparisonService {
     const viewports = viewportGridService?.getState?.()?.viewports;
     for (const side of ['baseline', 'followup'] as const) {
       if (!VIEWPORT_IDS_BY_SIDE[side].every(viewportId => viewports?.has(viewportId))) continue;
+      if (this.oneUpSynchronizedZooms.has(side)) {
+        continue;
+      }
       this.captureComparisonScaleReference(side);
     }
   }
@@ -323,15 +364,295 @@ class TMTVComparisonService {
       const initial = viewport?.initialCamera?.parallelScale;
       if (Number.isFinite(current) && current > 0 && Number.isFinite(initial) && initial > 0) {
         this.comparisonScaleReferences.set(side, { current, initial });
+        return true;
       }
     } catch {
       // 正在卸载的视口不再作为尺度基准。
+    }
+    return false;
+  }
+
+  private isCrossStudyZoomSyncEnabled(): boolean {
+    const settings =
+      this.servicesManager?.services?.customizationService?.getCustomization?.('syncSettings');
+    return (
+      this.isComparisonProtocolActive() &&
+      settings?.zoomSync === true &&
+      settings?.comparisonStudySync === true
+    );
+  }
+
+  /** 2026-12-28 功能说明：退出模式或重新初始化时释放同步通知及临时尺度记录。 */
+  private clearSynchronizedZoomTracking() {
+    setTMTVSynchronizedZoomListener(undefined);
+    this.synchronizedZoomSubscriptions.forEach(subscription => subscription.unsubscribe());
+    this.synchronizedZoomSubscriptions = [];
+    this.oneUpSynchronizedZooms.clear();
+    this.oneUpInitialScales.clear();
+  }
+
+  private isComparisonGridStable(): boolean {
+    const viewports = this.servicesManager?.services?.viewportGridService?.getState?.()?.viewports;
+    if (!viewports) {
+      return false;
+    }
+    return Object.values(VIEWPORT_IDS_BY_SIDE)
+      .flat()
+      .every(viewportId => {
+        const viewport = viewports.get(viewportId);
+        const geometry =
+          viewport && [viewport.x, viewport.y, viewport.width, viewport.height].join(',');
+        return geometry === this.viewportGridGeometry.get(viewportId);
+      });
+  }
+
+  /** 2026-12-28 功能说明：仅使用首帧已绘制、画布尺寸及 DOM 绑定均有效的当前视口。 */
+  private getStableZoomViewport(viewportId: string) {
+    const viewport =
+      this.servicesManager?.services?.cornerstoneViewportService?.getCornerstoneViewport?.(
+        viewportId
+      );
+    const canvas = viewport?.canvas;
+    const binding = this.viewportResizeBindings.get(viewportId);
+    if (
+      !viewport ||
+      viewport.id !== viewportId ||
+      viewport.isDisabled ||
+      viewport.viewportStatus !== Enums.ViewportStatus.RENDERED ||
+      !viewport.element?.isConnected ||
+      binding?.element !== viewport.element ||
+      Math.abs(binding.width - viewport.element.clientWidth) >= 1 ||
+      Math.abs(binding.height - viewport.element.clientHeight) >= 1 ||
+      !canvas
+    ) {
+      return;
+    }
+    const pixelRatio = window.devicePixelRatio || 1;
+    const width = Math.round(canvas.clientWidth * pixelRatio);
+    const height = Math.round(canvas.clientHeight * pixelRatio);
+    if (
+      width < 2 ||
+      height < 2 ||
+      canvas.width !== width ||
+      canvas.height !== height ||
+      (viewport.sWidth != null && viewport.sWidth !== width) ||
+      (viewport.sHeight != null && viewport.sHeight !== height)
+    ) {
+      return;
+    }
+    return viewport;
+  }
+
+  /**
+   * 2026-12-28 功能说明：记录稳定单视口的实际同步 Zoom，完整布局的新同步操作可接管旧待恢复记录。
+   */
+  private recordSynchronizedOneUpZoom = (result: TMTVSynchronizedZoom) => {
+    if (
+      result.servicesManager !== this.servicesManager ||
+      !this.isCrossStudyZoomSyncEnabled() ||
+      !this.comparisonInteractionStarted ||
+      this.initialFitTimer !== null ||
+      this.scaleReconcileTimer !== null ||
+      this.scaleReconcileSides.size ||
+      !Number.isFinite(result.zoom) ||
+      result.zoom <= 0
+    ) {
+      return;
+    }
+    const sourceSide = this.getSideForViewportId(result.sourceViewportId);
+    const targetSide = this.getSideForViewportId(result.targetViewportId);
+    if (
+      !sourceSide ||
+      !targetSide ||
+      sourceSide === targetSide ||
+      !VIEWPORT_IDS_BY_SIDE[sourceSide].includes(result.sourceViewportId) ||
+      !VIEWPORT_IDS_BY_SIDE[targetSide].includes(result.targetViewportId)
+    ) {
+      return;
+    }
+
+    const viewports = this.servicesManager.services.viewportGridService.getState().viewports;
+    if (
+      !viewports ||
+      (viewports.size >= 8 && !this.oneUpSynchronizedZooms.size) ||
+      !this.isComparisonGridStable()
+    ) {
+      return;
+    }
+    const source = this.getStableZoomViewport(result.sourceViewportId);
+    const target = this.getStableZoomViewport(result.targetViewportId);
+    if (!source || !target) {
+      return;
+    }
+    if (!viewports.has(source.id) || !viewports.has(target.id)) {
+      return;
+    }
+
+    const sides = [sourceSide, targetSide];
+    const fullLayout = sides.every(side =>
+      VIEWPORT_IDS_BY_SIDE[side].every(id => viewports.has(id))
+    );
+    if (fullLayout) {
+      if (
+        !this.oneUpSynchronizedZooms.size ||
+        !sides.every(side => VIEWPORT_IDS_BY_SIDE[side].every(id => this.getStableZoomViewport(id)))
+      ) {
+        return;
+      }
+      // 2026-12-28 功能说明：完整布局的新跨检查缩放接管旧记录，先确认两侧原始 CT 基准均可换算。
+      const references = sides.map(side => {
+        const initial =
+          this.oneUpSynchronizedZooms.get(side)?.initial ??
+          this.comparisonScaleReferences.get(side)?.initial;
+        return { side, initial, current: initial / result.zoom };
+      });
+      if (
+        references.some(
+          ({ initial, current }) =>
+            !Number.isFinite(initial) || initial <= 0 || !Number.isFinite(current) || current <= 0
+        )
+      ) {
+        return;
+      }
+      for (const { side, initial, current } of references) {
+        this.comparisonScaleReferences.set(side, { initial, current });
+        if (this.oneUpSynchronizedZooms.delete(side)) {
+          this.oneUpInitialScales.delete(side);
+        }
+      }
+      return;
+    }
+
+    for (const [side, viewport] of [
+      [sourceSide, source],
+      [targetSide, target],
+    ] as const) {
+      const sideIds = VIEWPORT_IDS_BY_SIDE[side].filter(id => viewports.has(id));
+      // 2026-12-28 功能说明：另一检查仍为单视口时，仅替换本侧已有待恢复 Zoom，不提前消费记录。
+      const pending = this.oneUpSynchronizedZooms.get(side);
+      if (
+        pending &&
+        sideIds.length === VIEWPORT_IDS_BY_SIDE[side].length &&
+        sideIds.includes(pending.viewportId) &&
+        sideIds.every(id => this.getStableZoomViewport(id))
+      ) {
+        const current = pending.initial / result.zoom;
+        if (Number.isFinite(current) && current > 0) {
+          this.oneUpSynchronizedZooms.set(side, { ...pending, zoom: result.zoom });
+        }
+        continue;
+      }
+      // 2026-12-28 功能说明：另一检查仍为单视口时，用最新同步 Zoom 更新已恢复侧的 CT 尺度参考。
+      const otherSide = side === sourceSide ? targetSide : sourceSide;
+      if (
+        !pending &&
+        sideIds.length === VIEWPORT_IDS_BY_SIDE[side].length &&
+        VIEWPORT_IDS_BY_SIDE[otherSide].filter(id => viewports.has(id)).length === 1 &&
+        sideIds.every(id => {
+          const stableViewport = this.getStableZoomViewport(id);
+          const scale = stableViewport?.getCamera?.()?.parallelScale;
+          const initialScale = stableViewport?.initialCamera?.parallelScale;
+          return (
+            Number.isFinite(scale) && scale > 0 && Number.isFinite(initialScale) && initialScale > 0
+          );
+        })
+      ) {
+        const initial = this.comparisonScaleReferences.get(side)?.initial;
+        const current = initial / result.zoom;
+        if (Number.isFinite(initial) && initial > 0 && Number.isFinite(current) && current > 0) {
+          this.comparisonScaleReferences.set(side, { initial, current });
+        }
+        continue;
+      }
+      if (sideIds.length !== 1 || sideIds[0] !== viewport.id) {
+        continue;
+      }
+      const basis = this.oneUpInitialScales.get(side);
+      const initial =
+        basis?.viewportId === viewport.id
+          ? basis.initial
+          : this.comparisonScaleReferences.get(side)?.initial;
+      if (!Number.isFinite(initial) || initial <= 0) {
+        continue;
+      }
+      const current = initial / result.zoom;
+      if (!Number.isFinite(current) || current <= 0) {
+        continue;
+      }
+      this.oneUpSynchronizedZooms.set(side, {
+        viewportId: viewport.id,
+        initial,
+        zoom: result.zoom,
+      });
+    }
+  };
+
+  /** 2026-12-28 功能说明：通过临时参考 Map 换算恢复尺度，保留完整布局原始尺度快照。 */
+  private getScaleReconciliationReferences() {
+    if (!this.isCrossStudyZoomSyncEnabled() || !this.oneUpSynchronizedZooms.size) {
+      return this.comparisonScaleReferences;
+    }
+    const references = new Map(this.comparisonScaleReferences);
+    const viewports = this.servicesManager.services.viewportGridService.getState().viewports;
+    for (const side of this.scaleReconcileSides) {
+      const saved = this.oneUpSynchronizedZooms.get(side);
+      if (!saved || !viewports.has(saved.viewportId)) {
+        continue;
+      }
+      const current = saved.initial / saved.zoom;
+      if (!Number.isFinite(current) || current <= 0) {
+        continue;
+      }
+      references.set(side, { initial: saved.initial, current });
+    }
+    return references;
+  }
+
+  /** 2026-12-28 功能说明：完整恢复且所有相机尺度校正成功后，仅消费已恢复一侧的同步记录。 */
+  private consumeRestoredOneUpZooms() {
+    if (!this.isCrossStudyZoomSyncEnabled() || !this.isComparisonGridStable()) {
+      return;
+    }
+    const viewports = this.servicesManager.services.viewportGridService.getState().viewports;
+    for (const side of this.scaleReconcileSides) {
+      const saved = this.oneUpSynchronizedZooms.get(side);
+      if (!saved || !VIEWPORT_IDS_BY_SIDE[side].every(id => viewports.has(id))) {
+        continue;
+      }
+      const current = saved.initial / saved.zoom;
+      if (!Number.isFinite(current) || current <= 0) {
+        continue;
+      }
+      const matches = VIEWPORT_IDS_BY_SIDE[side].every(id => {
+        const viewport = this.getStableZoomViewport(id);
+        const initialScale = viewport?.initialCamera?.parallelScale;
+        const currentScale = viewport?.getCamera?.()?.parallelScale;
+        return (
+          Number.isFinite(initialScale) &&
+          initialScale > 0 &&
+          Number.isFinite(currentScale) &&
+          currentScale > 0 &&
+          Math.abs(initialScale - saved.initial) <=
+            Math.max(1, saved.initial) * Number.EPSILON * 32 &&
+          Math.abs(currentScale - current) <= Math.max(1, current) * Number.EPSILON * 32
+        );
+      });
+      if (!matches || !this.captureComparisonScaleReference(side)) {
+        continue;
+      }
+      this.oneUpSynchronizedZooms.delete(side);
+      this.oneUpInitialScales.delete(side);
     }
   }
 
   /** 2026-12-24 功能说明：重置后替换布局尺度参照，撤销会回写旧缩放的待执行校正。 */
   public recordComparisonViewReset(sides: TMTVComparisonSide[]) {
+    const viewports = this.servicesManager?.services?.viewportGridService?.getState?.()?.viewports;
     for (const side of sides) {
+      this.oneUpSynchronizedZooms.delete(side);
+      if (VIEWPORT_IDS_BY_SIDE[side].every(id => viewports?.has(id))) {
+        this.oneUpInitialScales.delete(side);
+      }
       this.scaleReconcileSides.delete(side);
       this.comparisonScaleReferences.delete(side);
       this.captureComparisonScaleReference(side);
@@ -355,6 +676,27 @@ class TMTVComparisonService {
           viewport && [viewport.x, viewport.y, viewport.width, viewport.height].join(',');
         if (geometry !== undefined) next.set(viewportId, geometry);
         if (geometry !== this.viewportGridGeometry.get(viewportId)) changed.add(side);
+      }
+      const visibleIds = VIEWPORT_IDS_BY_SIDE[side].filter(id => next.has(id));
+      if (
+        visibleIds.length === 1 &&
+        VIEWPORT_IDS_BY_SIDE[side].every(id => this.viewportGridGeometry.has(id))
+      ) {
+        const saved = this.oneUpSynchronizedZooms.get(side);
+        if (saved && saved.viewportId !== visibleIds[0]) {
+          this.oneUpSynchronizedZooms.delete(side);
+        }
+        const initial = this.comparisonScaleReferences.get(side)?.initial;
+        if (Number.isFinite(initial) && initial > 0) {
+          this.oneUpInitialScales.set(side, { viewportId: visibleIds[0], initial });
+        } else {
+          this.oneUpInitialScales.delete(side);
+        }
+      } else if (
+        visibleIds.length === VIEWPORT_IDS_BY_SIDE[side].length &&
+        !this.oneUpSynchronizedZooms.has(side)
+      ) {
+        this.oneUpInitialScales.delete(side);
       }
     }
     this.viewportGridGeometry = next;
@@ -385,10 +727,13 @@ class TMTVComparisonService {
         this.mipResizeGuard?.restore(this.scaleReconcileSides);
         reconcileComparisonViewportScales(
           this.servicesManager,
-          this.comparisonScaleReferences,
+          this.getScaleReconciliationReferences(),
           this.scaleReconcileSides
         );
         this.mipResizeGuard?.capture(this.scaleReconcileSides);
+        if (this.scaleReconcileAttempt >= 3) {
+          this.consumeRestoredOneUpZooms();
+        }
       } catch (error) {
         console.warn('[TMTVComparisonService] 布局恢复后对齐视口尺度失败', error);
       }
@@ -471,6 +816,7 @@ class TMTVComparisonService {
    * 2026-08-31 功能说明：释放订阅和服务引用，避免跨病例保留对比模式状态。
    */
   public reset() {
+    this.clearSynchronizedZoomTracking();
     this.pendingInitialPetVoi.clear();
     this.mipResizeGuard?.dispose();
     this.mipResizeGuard = null;
